@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
@@ -202,7 +202,7 @@ public sealed class StreamingStoresTests : IDisposable
         var paths = new AppPaths(_dir);
         var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, null));
         host.MarkManaged();
-        new StreamingStateStore(paths.StreamingStateFile).Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow });
+        new StreamingStateStore(paths.StreamingStateFile).Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = StreamingHost.CurrentSettingsRevision });
 
         var info = await host.EvaluateAsync();
 
