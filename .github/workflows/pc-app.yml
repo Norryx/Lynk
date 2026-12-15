@@ -1,0 +1,24 @@
+name: pc-app
+
+on:
+  push:
+    branches: [main]
+    paths: ["pc-app/**", ".github/workflows/pc-app.yml"]
+  pull_request:
+    paths: ["pc-app/**", ".github/workflows/pc-app.yml"]
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: pc-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: pc-app/global.json
+      - name: Build
+        run: dotnet build Lynk.PC.slnx --configuration Release -p:SourceRevisionId=${{ github.sha }}
+      - name: Test
+        run: dotnet test Lynk.PC.slnx --configuration Release --no-build --logger "trx;LogFileName=results.trx"

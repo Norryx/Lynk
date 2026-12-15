@@ -1,0 +1,13 @@
+extends:
+  - recommended
+
+rules:
+  # The contract is an internal, local-network API without a public license or contact.
+  info-license: off
+  info-license-strict: off
+  # Plain-HTTP loopback is documented as a known Phase 1 gap in the description.
+  no-server-example.com: off
+  # Operation ids are added when a client generator is introduced.
+  operation-operationId: off
+  # 4xx responses are added per endpoint as the API grows (Phase 2); the pairing flow is draft.
+  operation-4xx-response: off

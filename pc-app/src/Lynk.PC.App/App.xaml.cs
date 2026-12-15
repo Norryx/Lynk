@@ -1,0 +1,163 @@
+using System.Diagnostics;
+using System.Windows;
+using Lynk.PC.Agent;
+using Lynk.PC.Core;
+using Lynk.PC.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Logging;
+using Serilog;
+
+namespace Lynk.PC.App;
+
+public partial class App : Application
+{
+    private const string SingleInstanceMutexName = @"Local\Lynk.PC.App";
+
+    private Mutex? _singleInstance;
+    private Serilog.Core.Logger? _serilog;
+    private ILoggerFactory? _loggerFactory;
+    private ILogger<App>? _log;
+    private AppPaths _paths = AppPaths.Default;
+    private AppVersionInfo _version = AppVersionInfo.From(typeof(App).Assembly);
+    private AppSettings _settings = new();
+    private readonly HostLifecycleManager _lifecycle = new();
+    private WebApplication? _agent;
+    private MainWindow? _window;
+    private MainViewModel? _viewModel;
+    private TrayIcon? _tray;
+    private bool _exiting;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
+        if (!createdNew)
+        {
+            // Another instance owns the tray icon and the API port.
+            Shutdown();
+            return;
+        }
+
+        try
+        {
+            _serilog = LoggingSetup.CreateLogger(_paths);
+            _loggerFactory = new Serilog.Extensions.Logging.SerilogLoggerFactory(_serilog);
+            _log = _loggerFactory.CreateLogger<App>();
+            _log.LogInformation("Starting {Version} (API {ApiVersion})", _version.InformationalVersion, _version.ApiVersion);
+
+            DispatcherUnhandledException += (_, args) =>
+            {
+                _log.LogCritical(args.Exception, "Unhandled UI exception");
+                _lifecycle.TryApply(new HostEvent.Failed("ui_unhandled_exception", args.Exception.Message));
+                args.Handled = true;
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                _log.LogCritical(args.ExceptionObject as Exception, "Unhandled exception, terminating={Terminating}", args.IsTerminating);
+                _serilog.Dispose();
+            };
+
+            _settings = await new JsonSettingsStore(_paths.SettingsFile,
+                _loggerFactory.CreateLogger<JsonSettingsStore>()).LoadAsync();
+
+            var endpoint = $"http://127.0.0.1:{ApiDefaults.Port}{CompanionApi.ApiPrefix}";
+            _viewModel = new MainViewModel(_settings, _version, endpoint, ExportDiagnosticsAsync, StartAgentAsync);
+            _lifecycle.Changed += (_, snapshot) =>
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _viewModel.Apply(snapshot);
+                    _tray?.SetStatus(MainViewModel.Describe(snapshot.State));
+                });
+
+            _window = new MainWindow(_viewModel, () => _exiting);
+            _tray = new TrayIcon(ShowWindow, () => _ = ExitAsync());
+            _tray.SetStatus(MainViewModel.Describe(_lifecycle.Current.State));
+            _window.Show();
+
+            await StartAgentAsync();
+        }
+        catch (Exception ex)
+        {
+            _log?.LogCritical(ex, "Startup failed");
+            MessageBox.Show($"Lynk could not start.\n\n{ex.Message}", "Lynk",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            await ExitAsync();
+        }
+    }
+
+    private async Task StartAgentAsync()
+    {
+        if (!_lifecycle.TryApply(new HostEvent.StartRequested()))
+        {
+            return;
+        }
+
+        try
+        {
+            _agent = CompanionApi.Build(_lifecycle, _settings, _version, ApiDefaults.Port,
+                logging => logging.AddSerilog(_serilog!));
+            await _agent.StartAsync();
+            _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
+            _lifecycle.TryApply(new HostEvent.BecameReady());
+        }
+        catch (Exception ex)
+        {
+            _log?.LogError(ex, "Companion API failed to start");
+            await DisposeAgentAsync();
+            _lifecycle.TryApply(new HostEvent.Failed("agent_start_failed",
+                $"The companion API could not start on port {ApiDefaults.Port}. Another program may be using it."));
+        }
+    }
+
+    private async Task<string> ExportDiagnosticsAsync()
+    {
+        var path = await new DiagnosticExporter(_paths, _version)
+            .ExportAsync(_settings, _lifecycle.Current);
+        _log?.LogInformation("Diagnostics exported to {Path}", path);
+        // Reveal the file for the user; ignore failures, the path is shown in the window anyway.
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        return path;
+    }
+
+    private void ShowWindow()
+    {
+        if (_window is null) return;
+        _window.Show();
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+
+    private async Task DisposeAgentAsync()
+    {
+        var agent = _agent;
+        _agent = null;
+        if (agent is null) return;
+        try
+        {
+            await agent.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "Error while stopping companion API");
+        }
+        await agent.DisposeAsync();
+    }
+
+    private async Task ExitAsync()
+    {
+        if (_exiting) return;
+        _exiting = true;
+        _lifecycle.TryApply(new HostEvent.Stopped());
+        await DisposeAgentAsync();
+        _tray?.Dispose();
+        _window?.Close();
+        _log?.LogInformation("Exited");
+        _loggerFactory?.Dispose();
+        _serilog?.Dispose();
+        _singleInstance?.ReleaseMutex();
+        _singleInstance?.Dispose();
+        Shutdown();
+    }
+}

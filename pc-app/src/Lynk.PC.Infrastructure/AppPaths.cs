@@ -1,0 +1,18 @@
+namespace Lynk.PC.Infrastructure;
+
+/// <summary>Per-user storage locations. All data lives under %LOCALAPPDATA%.</summary>
+public sealed class AppPaths
+{
+    public AppPaths(string root)
+    {
+        Root = root;
+    }
+
+    public static AppPaths Default { get; } = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lynk"));
+
+    public string Root { get; }
+    public string LogDirectory => Path.Combine(Root, "logs");
+    public string SettingsFile => Path.Combine(Root, "settings.json");
+    public string DiagnosticsDirectory => Path.Combine(Root, "diagnostics");
+}

@@ -1,4 +1,4 @@
-# Product Intent — Living Room Stream
+# Product Intent — Lynk
 
 ## 1. One-sentence intent
 
@@ -12,7 +12,7 @@ Existing PC-to-TV streaming solutions can provide excellent streaming quality, b
 - a streaming client is not necessarily a complete TV-oriented gaming home screen;
 - the user may need to visit the PC to prepare or recover a session.
 
-Living Room Stream should hide as much of this complexity as possible behind a guided setup and a polished controller-first TV interface.
+Lynk should hide as much of this complexity as possible behind a guided setup and a polished controller-first TV interface.
 
 ## 3. Target experience
 
@@ -30,7 +30,7 @@ Target: a non-technical user should not need to manually install or configure Su
 
 ### Everyday use
 
-1. User opens Living Room Stream on the TV.
+1. User opens Lynk on the TV.
 2. The TV reconnects to the saved PC.
 3. If the PC is sleeping and WoL is configured, the TV sends a wake packet.
 4. The app waits for Windows and the host to become ready.
@@ -118,7 +118,7 @@ We must validate the exact Android TV model and controller combinations. Android
 
 ## 9. Product positioning
 
-Living Room Stream is not intended to beat Moonlight at video streaming quality. It is a user experience and orchestration layer around a proven streaming stack.
+Lynk is not intended to beat Moonlight at video streaming quality. It is a user experience and orchestration layer around a proven streaming stack.
 
 The differentiator is the complete journey:
 

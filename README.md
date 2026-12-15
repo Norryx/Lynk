@@ -1,4 +1,4 @@
-# Living Room Stream
+# Lynk
 
 A local-first PC-to-TV gaming environment. The project contains two cooperating applications:
 
@@ -26,7 +26,7 @@ The goal is a console-like experience: install both apps, pair them on the home 
 ## Repository layout
 
 ```text
-living-room-stream/
+lynk/
 ├── pc-app/                 # Windows application only
 │   └── README.md
 ├── tv-app/                 # Android TV application only
@@ -43,4 +43,12 @@ The two apps are independently buildable and testable. Shared product documentat
 
 ## Current status
 
-This is a planning and repository scaffold, not a finished implementation. The first engineering task is the Phase 0 feasibility spike in `plan.md`.
+Phase 1 (foundations) is implemented: both apps build and test independently, the PC app shows a status window and tray icon, and the TV app shows a D-pad navigable placeholder home screen. Phase 0 hardware validation was skipped on purpose and is still pending; see [docs/phase0.md](docs/phase0.md). Nothing streams yet.
+
+## Build and test
+
+```text
+pc-app/   dotnet test Lynk.PC.slnx          (.NET 10 SDK)
+tv-app/   ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug   (JDK 17)
+contract  npx @redocly/cli@2 lint host-api.openapi.yaml && node .github/scripts/check-contract-sync.mjs
+```

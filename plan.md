@@ -1,4 +1,4 @@
-# Living Room Stream — Development Plan
+# Lynk — Development Plan
 
 > Updated: 2026-12-15  
 > Product direction: two-app, local-first PC-to-TV gaming environment.  
@@ -17,7 +17,7 @@ Core features must work on the local network without account registration or clo
 ## 2. Repository structure
 
 ```text
-living-room-stream/
+lynk/
 ├── pc-app/                 # Windows PC application
 │   └── README.md
 ├── tv-app/                 # Android TV application

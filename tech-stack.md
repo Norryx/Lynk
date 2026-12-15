@@ -148,7 +148,7 @@ Do not rewrite the Moonlight streaming engine in Kotlin just to achieve a clean 
 
 ### Discovery
 
-Use DNS-SD/mDNS to advertise a service such as `_livingroomstream._tcp.local`. The service record should expose only what is needed to locate the companion API (port and a non-secret host identifier). Never publish credentials or sensitive machine details in discovery TXT records.
+Use DNS-SD/mDNS to advertise a service such as `_lynk._tcp.local`. The service record should expose only what is needed to locate the companion API (port and a non-secret host identifier). Never publish credentials or sensitive machine details in discovery TXT records.
 
 Discovery is best-effort. Routers, VLANs, guest networks, Wi-Fi client isolation and some access points can block multicast. Always provide manual IP/hostname entry and a retry path.
 

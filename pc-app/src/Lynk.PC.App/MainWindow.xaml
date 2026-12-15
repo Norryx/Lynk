@@ -1,0 +1,36 @@
+<Window x:Class="Lynk.PC.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Lynk" Width="520" Height="380"
+        MinWidth="420" MinHeight="320"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="Lynk" FontSize="22" FontWeight="SemiBold" />
+
+        <StackPanel Grid.Row="1" Margin="0,16,0,0">
+            <TextBlock Text="Host status" Foreground="#555555" />
+            <TextBlock x:Name="StatusText" Text="{Binding StatusText}" FontSize="26" FontWeight="SemiBold"
+                       AutomationProperties.Name="Host status" />
+            <TextBlock Text="{Binding StatusDetail}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="#333333" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Margin="0,16,0,0">
+            <TextBlock Text="{Binding DisplayName, StringFormat=PC name: {0}}" />
+            <TextBlock Text="{Binding Version, StringFormat=Version: {0}}" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding ApiEndpoint, StringFormat=Local API: {0}}" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding LastExportMessage}" TextWrapping="Wrap" Margin="0,12,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Retry" Command="{Binding RetryCommand}" Padding="16,6" Margin="0,0,8,0" MinWidth="96" />
+            <Button Content="Export diagnostics" Command="{Binding ExportDiagnosticsCommand}" Padding="16,6" MinWidth="140" />
+        </StackPanel>
+    </Grid>
+</Window>

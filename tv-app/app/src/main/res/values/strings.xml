@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Lynk</string>
+    <string name="home_title">Lynk</string>
+    <string name="home_games_title">Games</string>
+    <string name="home_games_empty">No games yet. Connect your PC to see your library here.</string>
+    <string name="home_pc_title">My PC</string>
+    <string name="home_pc_not_paired">Not connected</string>
+    <string name="home_settings_title">Help and diagnostics</string>
+    <string name="home_settings_body">Save a report to share when something goes wrong.</string>
+    <string name="export_diagnostics">Export diagnostics</string>
+    <string name="export_working">Preparing report</string>
+    <string name="export_failed">Could not create the report. Try again.</string>
+    <string name="export_share_title">Share diagnostics</string>
+    <string name="retry">Try again</string>
+    <string name="state_offline">PC offline</string>
+    <string name="state_starting">PC starting</string>
+    <string name="state_ready">PC ready</string>
+    <string name="state_streaming">Streaming</string>
+    <string name="state_error">PC needs attention</string>
+    <string name="version_label">Version %1$s</string>
+</resources>

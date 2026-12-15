@@ -17,18 +17,28 @@ Windows companion, setup wizard and host manager.
 ```text
 pc-app/
 ├── src/
-│   ├── LivingRoomStream.PC.App/          # WPF setup/tray UI
-│   ├── LivingRoomStream.PC.Agent/        # per-user background agent + API
-│   ├── LivingRoomStream.PC.Core/         # domain, state and interfaces
-│   └── LivingRoomStream.PC.Infrastructure/ # Sunshine, discovery, storage, Windows APIs
+│   ├── Lynk.PC.App/          # WPF setup/tray UI
+│   ├── Lynk.PC.Agent/        # per-user background agent + API
+│   ├── Lynk.PC.Core/         # domain, state and interfaces
+│   └── Lynk.PC.Infrastructure/ # Sunshine, discovery, storage, Windows APIs
 ├── tests/
-│   ├── LivingRoomStream.PC.Core.Tests/
-│   └── LivingRoomStream.PC.IntegrationTests/
+│   ├── Lynk.PC.Core.Tests/
+│   └── Lynk.PC.IntegrationTests/
 ├── installer/
 └── README.md
 ```
 
-This is the intended structure; create projects after Phase 0 confirms the integration boundaries.
+Phase 1 scaffolding exists for all of these projects. Sunshine integration, pairing and discovery are not implemented yet.
+
+## Build and run
+
+```text
+dotnet build Lynk.PC.slnx
+dotnet test  Lynk.PC.slnx
+dotnet run --project src/Lynk.PC.App
+```
+
+The app is a per-user WPF window with a tray icon. It serves `GET /api/v1/health` on `127.0.0.1:47600` (loopback only until Phase 2). Settings, logs and diagnostics bundles are under `%LOCALAPPDATA%\Lynk`. Settings are written atomically with a `.bak` fallback and contain no secrets.
 
 ## Initial build target
 

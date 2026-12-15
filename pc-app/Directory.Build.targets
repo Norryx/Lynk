@@ -1,0 +1,11 @@
+<Project>
+  <!-- Stamp the git short sha into InformationalVersion when it was not supplied (CI passes
+       -p:SourceRevisionId=...). Failures are ignored so builds work outside a git checkout. -->
+  <Target Name="StampGitRevision" BeforeTargets="GetAssemblyVersion;InitializeSourceControlInformation"
+          Condition="'$(SourceRevisionId)' == ''">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low"
+          IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="SourceRevisionId" />
+    </Exec>
+  </Target>
+</Project>

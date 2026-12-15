@@ -1,0 +1,33 @@
+name: api-contract
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "host-api.openapi.yaml"
+      - "redocly.yaml"
+      - ".github/scripts/**"
+      - ".github/workflows/api-contract.yml"
+      - "pc-app/src/Lynk.PC.Core/**"
+      - "tv-app/app/build.gradle.kts"
+  pull_request:
+    paths:
+      - "host-api.openapi.yaml"
+      - "redocly.yaml"
+      - ".github/scripts/**"
+      - ".github/workflows/api-contract.yml"
+      - "pc-app/src/Lynk.PC.Core/**"
+      - "tv-app/app/build.gradle.kts"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Lint OpenAPI contract
+        run: npx --yes @redocly/cli@2 lint host-api.openapi.yaml
+      - name: Check contract version and port match both apps
+        run: node .github/scripts/check-contract-sync.mjs

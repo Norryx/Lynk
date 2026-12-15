@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lynk.PC.Agent/Lynk.PC.Agent.csproj" />
+    <Project Path="src/Lynk.PC.App/Lynk.PC.App.csproj" />
+    <Project Path="src/Lynk.PC.Core/Lynk.PC.Core.csproj" />
+    <Project Path="src/Lynk.PC.Infrastructure/Lynk.PC.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lynk.PC.Core.Tests/Lynk.PC.Core.Tests.csproj" />
+    <Project Path="tests/Lynk.PC.IntegrationTests/Lynk.PC.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

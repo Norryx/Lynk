@@ -1,0 +1,18 @@
+namespace Lynk.PC.Core;
+
+/// <summary>
+/// Non-secret user settings persisted as JSON. Never put credentials or pairing secrets here;
+/// those belong in a DPAPI-protected store (Phase 2).
+/// </summary>
+public sealed record AppSettings
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+
+    /// <summary>Stable, non-secret host identifier, generated once.</summary>
+    public string HostId { get; init; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>Friendly name shown on the TV.</summary>
+    public string DisplayName { get; init; } = Environment.MachineName;
+}

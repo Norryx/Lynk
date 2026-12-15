@@ -1,17 +1,31 @@
 openapi: 3.1.0
 info:
-  title: Living Room Stream Host Companion API
-  version: 0.1.0
+  title: Lynk Host Companion API
+  version: 0.1.2
   description: >
     Initial local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
+
+    Versioning: the URL path carries the major version (`/api/v1`) and `info.version` is semver.
+    Additive, backward compatible changes bump the minor/patch number. A breaking change requires a
+    new path prefix (`/api/v2`) and a new major `info.version`. `HostStatus.apiVersion` reports the
+    semver of the contract the host implements.
+
+    Host state: the host reports only `starting`, `ready`, `streaming` and `error`. The `offline`
+    state shown in the apps is computed by the client when the host cannot be reached (and by the PC
+    app while its own agent is stopped); a host never reports it over this API.
+
+    Known gaps (tracked for Phase 2): the API currently runs over plain HTTP on loopback only.
+    TLS with a pairing-aware trust model, authenticated pairing, and restricting
+    `/pairing/challenges/{challengeId}/approve` to the local PC user (it must not be callable by
+    other LAN devices) are required before the API is bound to a LAN interface.
 servers:
   - url: https://{host}:{port}/api/v1
     variables:
       host:
-        default: living-room-pc.local
+        default: lynk-pc.local
       port:
-        default: "47990"
+        default: "47600" # Must not overlap Sunshine ports (47984-48010).
 security:
   - pairedDevice: []
 components:
@@ -67,6 +81,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HostStatus" }
+        "503":
+          description: The agent is answering but the host is shutting down (code `host_unavailable`, retryable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /pairing/challenges:
     post:
       security: []
