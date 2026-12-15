@@ -23,7 +23,8 @@ public sealed record MainViewModelServices(
     bool SunshineInstallAvailable,
     TimeProvider Time,
     GameCatalog Games,
-    Func<string?> PickProgram);
+    Func<string?> PickProgram,
+    Func<SunshineStatus> DetectSunshine);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -40,12 +41,17 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshPending();
         RefreshDevices();
         RefreshGames();
+        RefreshSunshine();
     }
 
     public string DisplayName { get; }
     public string Version { get; }
     public string ConnectionDetails { get; }
     public bool SunshineInstallAvailable { get; }
+
+    /// <summary>True while Sunshine is not on this PC and an install can be offered.</summary>
+    public bool CanInstallSunshine => SunshineInstallAvailable && !SunshineInstalled;
+
     public string SunshineInstallHint => SunshineInstallAvailable
         ? "Installs a tested Sunshine version after you confirm."
         : "Automatic Sunshine install is not available in this build. Install Sunshine yourself; Lynk will detect it.";
@@ -59,6 +65,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _statusDetail = "";
     [ObservableProperty] private string _lastExportMessage = "";
     [ObservableProperty] private string _setupMessage = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallSunshine))]
+    private bool _sunshineInstalled;
+    [ObservableProperty] private string _sunshineStatusText = "";
     [ObservableProperty] private string _newGameTitle = "";
     [ObservableProperty] private string _newGameLink = "";
     [ObservableProperty] private string _gameMessage = "";
@@ -114,6 +124,15 @@ public sealed partial class MainViewModel : ObservableObject
             Devices.Add(new DeviceItem(d.Id, d.Name, d.PairedAt.LocalDateTime.ToString("g")));
         }
         HasNoDevices = Devices.Count == 0;
+    }
+
+    public void RefreshSunshine()
+    {
+        var status = _s.DetectSunshine();
+        SunshineInstalled = status.Installed;
+        SunshineStatusText = status.Installed
+            ? $"Sunshine is installed (version {status.Version ?? "unknown"}). Service: {status.ServiceState ?? "not found"}."
+            : "Sunshine is not installed on this PC.";
     }
 
     public void RefreshGames()
@@ -216,13 +235,15 @@ public sealed partial class MainViewModel : ObservableObject
         Checks.Clear();
         foreach (var c in checks) Checks.Add(new CheckItem(c.Title, c.Status.ToString(), c.Detail));
         SetupMessage = "";
+        RefreshSunshine();
     }
 
     [RelayCommand]
     private async Task InstallSunshineAsync()
     {
-        SetupMessage = await _s.InstallSunshine();
+        var message = await _s.InstallSunshine();
         await RunChecksAsync();
+        SetupMessage = message; // keep the install result visible after the checks refresh
     }
 
     [RelayCommand]

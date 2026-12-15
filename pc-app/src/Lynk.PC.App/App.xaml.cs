@@ -92,7 +92,7 @@ public partial class App : Application
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
                 () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
-                () => InstallSunshineAsync(installer), installer.IsConfigured, TimeProvider.System, _games, PickProgram);
+                () => InstallSunshineAsync(installer), installer.IsConfigured, TimeProvider.System, _games, PickProgram, () => SunshineDetector.Detect());
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
@@ -111,6 +111,7 @@ public partial class App : Application
             _tray = new TrayIcon(ShowWindow, () => _ = ExitAsync());
             _tray.SetStatus(MainViewModel.Describe(_lifecycle.Current.State));
             _window.Show();
+            _ = _viewModel.RunChecksCommand.ExecuteAsync(null);
 
             await StartAgentAsync();
         }
