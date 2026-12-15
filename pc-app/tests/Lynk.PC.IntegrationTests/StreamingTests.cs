@@ -73,6 +73,7 @@ public sealed class SunshineConfiguratorTests : IDisposable
         Assert.Equal("disabled", SunshineConfFile.GetOption(File.ReadAllText(Conf), "system_tray"));
         Assert.Equal("ensure_active", SunshineConfFile.GetOption(File.ReadAllText(Conf), "dd_configuration_option"));
         Assert.Equal("auto", SunshineConfFile.GetOption(File.ReadAllText(Conf), "dd_resolution_option"));
+        Assert.Equal("enabled", SunshineConfFile.GetOption(File.ReadAllText(Conf), "dd_config_revert_on_disconnect"));
         Assert.Contains("port = 47989", File.ReadAllText(Conf));
         Assert.False(File.Exists(Conf + ".lynk-tmp"));
     }

@@ -193,6 +193,9 @@ public sealed class SunshineConfigurator(
             // default (disabled) switches all of these display options off.
             next = SunshineConfFile.SetOption(next, "dd_configuration_option", "ensure_active");
             next = SunshineConfFile.SetOption(next, "dd_resolution_option", "auto");
+            // Put the monitor back as soon as the TV disconnects (Back, TV switched off), not only when the app is closed;
+            // otherwise the PC stays at the TV's resolution until the game is quit.
+            next = SunshineConfFile.SetOption(next, "dd_config_revert_on_disconnect", "enabled");
             var temp = conf + ".lynk-tmp";
             await File.WriteAllTextAsync(temp, next, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
             File.Move(temp, conf, overwrite: true);
