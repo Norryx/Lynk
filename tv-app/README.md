@@ -27,7 +27,15 @@ tv-app/
 └── README.md
 ```
 
-Current state (Phase 1): a standalone Compose for TV shell (`com.lynk.tv`) with a D-pad navigable placeholder home screen, host state model, structured file logging, DataStore settings and a share-intent diagnostics export. The Moonlight fork is not merged yet.
+Current state (Phase 2): a standalone Compose for TV shell (`com.lynk.tv`) with a D-pad navigable home screen, host state model, structured file logging, DataStore settings, a share-intent diagnostics export, and the full pairing path:
+
+- `discovery/`: NSD discovery of `_lynk._tcp` (queued resolves, API 34+ and legacy paths). Manual address entry is the fallback.
+- `pairing/`: commit-reveal numeric-comparison pairing (`PairingFlow`, `PairingCrypto`), an OkHttp client that pins the host certificate fingerprint (`HostTls`; trust on first use only while pairing), and `PairedHostStore` which keeps the credential encrypted with an Android Keystore AES-GCM key.
+- A 401 from the PC clears the pairing and returns the user to the connect flow; a changed certificate is reported, never trusted silently. If the PC changes address, it is rediscovered by host id.
+
+The Moonlight fork is not merged yet.
+
+Tests: pairing runs against a fake PC over real HTTPS (JDK `HttpsServer` plus okhttp-tls), including an impostor certificate. `forkEvery = 1` is set for unit tests because Robolectric installs Conscrypt JVM-wide, which breaks plain JDK TLS in the same JVM. The file-backed DataStore cannot be used repeatedly on Windows tests, so store tests use an in-memory DataStore.
 
 ## Build and test
 

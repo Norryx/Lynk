@@ -28,7 +28,12 @@ pc-app/
 └── README.md
 ```
 
-Phase 1 scaffolding exists for all of these projects. Sunshine integration, pairing and discovery are not implemented yet.
+Phase 2 is implemented: HTTPS companion API with a self-signed identity certificate (DPAPI-protected), numeric-comparison pairing approved in the WPF window, device revocation, mDNS advertisement (`dnsapi.dll`), and setup checks (Sunshine detection, compatibility report, consent-gated installer). Game catalog and launch are Phase 3.
+
+Deviations and open points:
+- Paired devices are stored in a DPAPI-protected JSON file, not SQLite (no query need yet).
+- The Sunshine installer is inert: `Distribution.PinnedSunshine` is `null` until a release and its licence are pinned. It never replaces an existing install.
+- mDNS registration was verified only against the real Android TV (NSD found the PC). Other clients are untested.
 
 ## Build and run
 
@@ -38,7 +43,7 @@ dotnet test  Lynk.PC.slnx
 dotnet run --project src/Lynk.PC.App
 ```
 
-The app is a per-user WPF window with a tray icon. It serves `GET /api/v1/health` on `127.0.0.1:47600` (loopback only until Phase 2). Settings, logs and diagnostics bundles are under `%LOCALAPPDATA%\Lynk`. Settings are written atomically with a `.bak` fallback and contain no secrets.
+The app is a per-user WPF window with a tray icon. It serves the companion API over HTTPS on port 47600, restricted to private-network clients. The Windows firewall needs an inbound rule for TCP 47600 (Private profile, local subnet) or the TV cannot connect. Settings, logs and diagnostics bundles are under `%LOCALAPPDATA%\Lynk`. Settings are written atomically with a `.bak` fallback and contain no secrets.
 
 ## Initial build target
 
