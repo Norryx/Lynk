@@ -62,9 +62,11 @@ fun LynkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(BorderStroke(2.dp, LynkColors.CardBorder), shape = shape),
-            focusedBorder = Border(BorderStroke(4.dp, LynkColors.FocusRing), shape = shape),
+            // Same as unfocused: the focus ring is drawn by the modifier above, so it is never doubled.
+            focusedBorder = Border(BorderStroke(2.dp, LynkColors.CardBorder), shape = shape),
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        // No scaling: the ring is drawn outside the Surface and would not follow a scaled body.
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
