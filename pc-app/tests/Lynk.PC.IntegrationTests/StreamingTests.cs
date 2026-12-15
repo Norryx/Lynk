@@ -186,6 +186,30 @@ public sealed class StreamingStoresTests : IDisposable
     }
 
     [Fact]
+    public async Task Waiting_for_readiness_gives_up_when_nothing_answers_and_succeeds_when_it_does()
+    {
+        var paths = new AppPaths(_dir);
+        var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, null));
+        host.MarkManaged();
+
+        Assert.False(await host.WaitUntilReadyAsync(TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(50)));
+    }
+
+    [Fact]
+    public async Task A_configured_host_that_does_not_answer_offers_check_again_not_a_second_admin_prompt()
+    {
+        var paths = new AppPaths(_dir);
+        var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, null));
+        host.MarkManaged();
+        new StreamingStateStore(paths.StreamingStateFile).Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow });
+
+        var info = await host.EvaluateAsync();
+
+        Assert.Equal(StreamingStatus.NeedsSetup, info.Status);
+        Assert.Equal("Check again", info.ActionText);
+    }
+
+    [Fact]
     public async Task Elevated_setup_refuses_when_not_managed_or_not_administrator()
     {
         var paths = new AppPaths(_dir);

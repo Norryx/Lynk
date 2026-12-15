@@ -28,6 +28,7 @@ public partial class App : Application
     private X509Certificate2? _certificate;
     private PairingService? _pairing;
     private StreamingHost? _streaming;
+    private bool _checkAgainFailed;
     private SunshineInstaller? _installer;
     private ProtectedDeviceStore? _devices;
     private GameCatalog? _games;
@@ -204,6 +205,19 @@ public partial class App : Application
     {
         if (_streaming is null || _installer is null) return "";
 
+        if (status == StreamingStatus.NeedsSetup && !_checkAgainFailed && _streaming.GetLogin() is not null)
+        {
+            // Already configured: "Check again" only re-reads the state, no administrator prompt.
+            if (await _streaming.WaitUntilReadyAsync(TimeSpan.FromSeconds(20)))
+            {
+                await SyncStreamingAppsAsync();
+                return "Streaming is set up.";
+            }
+            _checkAgainFailed = true;
+            return "Still not answering. Choose the button again to repeat setup.";
+        }
+        _checkAgainFailed = false;
+
         if (status == StreamingStatus.NotInstalled)
         {
             var consent = MessageBox.Show(
@@ -235,10 +249,12 @@ public partial class App : Application
 
         var outcome = await _streaming.RunElevatedSetupAsync();
         _log?.LogInformation("Streaming setup outcome: {Outcome}", outcome);
-        if (outcome == ElevatedSetupOutcome.Done) await SyncStreamingAppsAsync();
+        var answering = outcome == ElevatedSetupOutcome.Done && await _streaming.WaitUntilReadyAsync(TimeSpan.FromSeconds(45));
+        if (answering) await SyncStreamingAppsAsync();
         return outcome switch
         {
-            ElevatedSetupOutcome.Done => "Streaming is set up.",
+            ElevatedSetupOutcome.Done when answering => "Streaming is set up.",
+            ElevatedSetupOutcome.Done => "Setup finished, but the streaming host is slow to start. Choose Check again in a moment.",
             ElevatedSetupOutcome.Cancelled => "Setup was cancelled. Choose Finish setup when you are ready.",
             _ => "Setup did not finish. Export diagnostics from the About tab if this keeps happening.",
         };

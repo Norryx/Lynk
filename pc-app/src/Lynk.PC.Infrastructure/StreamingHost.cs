@@ -57,8 +57,33 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             return new StreamingInfo(StreamingStatus.Ready, "The streaming host is set up and ready.", null);
         }
 
+        if (_state.Load().ConfiguredAt is not null)
+        {
+            logger?.LogWarning("The streaming host did not answer its local API although setup had run");
+            return new StreamingInfo(StreamingStatus.NeedsSetup,
+                "The streaming host is not answering yet. It may still be starting; check again in a moment, or repeat setup.", "Check again");
+        }
+
         return new StreamingInfo(StreamingStatus.NeedsSetup,
             "The streaming host needs one-time setup. Windows will ask for administrator approval.", "Finish setup");
+    }
+
+    /// <summary>
+    /// The service reports Running a few seconds before its web interface listens, so after a restart wait
+    /// for the local API to answer instead of judging by a single immediate attempt.
+    /// </summary>
+    public async Task<bool> WaitUntilReadyAsync(TimeSpan timeout, TimeSpan? pause = null, CancellationToken ct = default)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            using (var client = CreateClient())
+            {
+                if (client is not null && await client.CheckAsync(ct).ConfigureAwait(false)) return true;
+            }
+            if (DateTime.UtcNow >= deadline) return false;
+            await Task.Delay(pause ?? TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
     }
 
     public const string AdminAddress = "https://localhost:47990/";
