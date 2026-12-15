@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -12,9 +13,10 @@
 
     <application
         android:name=".TvApplication"
+        tools:replace="android:allowBackup,android:banner,android:icon,android:theme"
         android:allowBackup="false"
         android:banner="@drawable/banner"
-        android:icon="@drawable/banner"
+        android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Lynk">
@@ -28,6 +30,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- The Moonlight module's own launcher screen is not used. Drop its launcher entries so the TV shows one app. -->
+        <activity android:name="com.limelight.PcView" android:exported="true" tools:node="merge">
+            <intent-filter tools:node="removeAll" />
         </activity>
 
         <provider

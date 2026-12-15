@@ -20,8 +20,8 @@ android {
 
     defaultConfig {
         applicationId = "com.lynk.tv"
-        // androidx.tv:tv-material 1.1.0 and androidx.datastore 1.3.0 declare minSdk 23 and 24. Upstream Moonlight Android uses 21, so the
-        // future fork merge must raise its minSdk to 24. Revisit after the target TV is validated.
+        // androidx.tv:tv-material 1.1.0 and androidx.datastore 1.3.0 declare minSdk 23 and 24. The Moonlight module's minSdk was
+        // raised from upstream's 21 to match.
         minSdk = 24
         targetSdk = 36
         versionCode = 1
@@ -73,6 +73,8 @@ android {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Upstream Moonlight Android with a short patch list (see tv-app/README.md). Only its stream activity is used.
+    implementation(project(":moonlight"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

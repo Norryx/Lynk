@@ -85,3 +85,4 @@ captures/
 *.dex
 output-metadata.json
 google-services.json
+/tv-app/libs/

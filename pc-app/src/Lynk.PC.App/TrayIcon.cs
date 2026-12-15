@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace Lynk.PC.App;
@@ -17,12 +18,26 @@ internal sealed class TrayIcon : IDisposable
 
         _icon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = LoadIcon(),
             Text = "Lynk",
             ContextMenuStrip = menu,
             Visible = true,
         };
         _icon.DoubleClick += (_, _) => open();
+    }
+
+    /// <summary>The application icon embedded in the executable, or the generic one if it cannot be read.</summary>
+    private static Icon LoadIcon()
+    {
+        try
+        {
+            var path = Environment.ProcessPath;
+            if (path is not null && Icon.ExtractAssociatedIcon(path) is { } icon) return icon;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException)
+        {
+        }
+        return SystemIcons.Application;
     }
 
     public void SetStatus(string status)

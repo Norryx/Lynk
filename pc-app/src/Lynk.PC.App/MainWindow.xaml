@@ -1,7 +1,7 @@
 <Window x:Class="Lynk.PC.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Lynk" Width="640" Height="560" MinWidth="520" MinHeight="460"
+        Title="Lynk" Icon="Assets/lynk.ico" Width="640" Height="560" MinWidth="520" MinHeight="460"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />

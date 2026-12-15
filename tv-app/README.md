@@ -47,8 +47,28 @@ Tests: pairing runs against a fake PC over real HTTPS (JDK `HttpsServer` plus ok
 
 Needs JDK 17 and Android SDK platform 37 (the Compose BOM is pinned to 2026.09.00 because newer ones need platform 37.1). `minSdk` is 24 because `tv-material` (23) and DataStore (24) require it; upstream Moonlight uses 21, so the fork must raise it. Focus tests run on Robolectric; a physical TV is still required for real validation.
 
-## Moonlight integration plan
+## Moonlight module
 
-Per `docs/phase0.md`: fork `moonlight-stream/moonlight-android` (record the upstream commit here when merged), keep `nvstream`, `binding/input`, JNI and `Game` intact, and launch `Game` from new Compose activities through its intent extras. The fork brings GPL-3.0 obligations and NDK 29 (only NDK 27 is installed locally).
+`tv-app/moonlight/` is upstream `moonlight-stream/moonlight-android` (GPL-3.0, `moonlight/LICENSE.txt` kept) used as an Android library module. Its Java and native sources are unchanged: `nvstream`, `binding/input`, the JNI core and the `Game` stream activity are used as they are, and the Lynk shell starts `Game` through its intent extras. Only `moonlight/build.gradle` is patched, and the app manifest removes the module's launcher entry.
 
-The `streaming/` module is optional and must not be assumed to exist before the Moonlight source feasibility spike. The initial implementation may be a maintained Moonlight Android fork with the product UX integrated into the app.
+Pinned upstream: `https://github.com/moonlight-stream/moonlight-android` commit `c1836b55fabedc68242b3082858ac9ce69cf4176` (2026-12-15), `app/` directory. Submodules, copied in place with their `.git` metadata removed:
+
+| Submodule | Commit |
+| --- | --- |
+| `moonlight-common-c` | `bf0fe07b3df9b1250c9627bbebe18c30c7b5118b` |
+| `moonlight-common-c/enet` | `dc2b340ad5014bdda041b331a118410569475e04` |
+| `moonlight-common-c/nanors` | `5438d0e7a3740edd3986b3d844a0988113bfa228` |
+
+Patch list (all in `moonlight/build.gradle` unless noted):
+
+1. `com.android.application` becomes `com.android.library`; `applicationId`, `versionName`, `versionCode`, `applicationIdSuffix`, the `bundle {}` block and minify are removed.
+2. `minSdk` 21 becomes 24 (matches the shell). `ndkVersion` stays `29.0.14206865`.
+3. The `root`/`nonRoot` flavors are replaced by the `nonRoot` settings inline (`ROOT_BUILD=false`, `PRODUCT_FLAVOR=nonRoot`). The root flavor only targets Android 8 and older.
+4. `BuildConfig.APPLICATION_ID` (used by `PosterContentProvider`) does not exist in a library, so a `buildConfigField` supplies `com.lynk.tv`.
+5. The prebuilt native dependencies (`moonlight-mobile-deps` v1, downloaded at build time into `tv-app/libs/`, git-ignored) are now verified against a pinned SHA-256 (`9e161ba6...f9e5`, equal to the digest GitHub publishes for the asset).
+6. `app/src/main/AndroidManifest.xml`: removes the launcher intent filters of `com.limelight.PcView` so the TV has a single Lynk icon.
+7. `settings.gradle.kts`: JitPack repository restricted to `com.github.cgutman` (ShieldControllerExtensions).
+
+Updating upstream: re-copy `app/`, strip `.git`, reapply the patch list, rebuild, update the commits above. The module's manifest permits cleartext traffic (Moonlight talks plain HTTP to the host for pairing and server info); Lynk's own companion API is HTTPS only and pins the host certificate in code.
+
+Licensing: the TV app as a whole is distributed under GPL-3.0 because it contains Moonlight; keep upstream notices and offer the corresponding source with any binary.

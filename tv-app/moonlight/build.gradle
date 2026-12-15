@@ -1,0 +1,208 @@
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipInputStream
+
+apply plugin: 'com.android.library'
+
+def DEPS_ORGANIZATION = "moonlight-stream"
+def DEPS_REPO = "moonlight-mobile-deps"
+def DEPS_TAG = "v1"
+def DEPS_ASSET = "moonlight-android-deps.zip"
+// LYNK PATCH: upstream downloads this archive without checking it. The hash is the one GitHub publishes for the
+// v1 release asset (also recomputed locally). Update both together when DEPS_TAG changes.
+def DEPS_SHA256 = "9e161ba68bc757430a24001cc19c006ffa44e8edffdbfebbcb29872dc600f9e5"
+
+abstract class DownloadPrebuiltDepsTask extends DefaultTask {
+    @Input
+    abstract Property<String> getDepsTag()
+
+    @Input
+    abstract Property<String> getDepsUrl()
+
+    @Input
+    abstract Property<String> getDepsSha256()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void downloadAndExtract() {
+        Path destDir = outputDir.get().asFile.toPath().toAbsolutePath().normalize()
+        String url = depsUrl.get()
+        Path tempZip = Files.createTempFile("moonlight-android-deps-", ".zip")
+
+        try {
+            logger.lifecycle("Downloading ${url}...")
+            HttpClient client = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .build()
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .GET()
+                    .build()
+            HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(tempZip))
+            if (response.statusCode() != 200) {
+                throw new GradleException("Failed to download prebuilt dependencies from ${url} (HTTP ${response.statusCode()})")
+            }
+
+            def actual = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(tempZip)).encodeHex().toString()
+            if (!actual.equalsIgnoreCase(depsSha256.get())) {
+                throw new GradleException("Prebuilt dependencies from ${url} do not match the pinned SHA-256 (expected ${depsSha256.get()}, got ${actual})")
+            }
+
+            if (Files.exists(destDir)) {
+                logger.lifecycle("Cleaning target directory...")
+                destDir.toFile().deleteDir()
+            }
+            Files.createDirectories(destDir)
+
+            logger.lifecycle("Extracting prebuilt dependencies...")
+            Files.newInputStream(tempZip).withCloseable { fis ->
+                new ZipInputStream(fis).withCloseable { zis ->
+                    def entry
+                    while ((entry = zis.nextEntry) != null) {
+                        Path entryPath = destDir.resolve(entry.name).normalize()
+                        if (!entryPath.startsWith(destDir)) {
+                            throw new GradleException("Invalid zip entry path: ${entry.name}")
+                        }
+                        if (entry.isDirectory()) {
+                            Files.createDirectories(entryPath)
+                        } else {
+                            if (entryPath.parent != null) {
+                                Files.createDirectories(entryPath.parent)
+                            }
+                            Files.copy(zis, entryPath, StandardCopyOption.REPLACE_EXISTING)
+                        }
+                        zis.closeEntry()
+                    }
+                }
+            }
+            logger.lifecycle("Prebuilt dependencies successfully deployed (${depsTag.get()})")
+        } finally {
+            Files.deleteIfExists(tempZip)
+        }
+    }
+}
+
+def setupDeps = tasks.register("setupDeps", DownloadPrebuiltDepsTask) {
+    depsTag.set(DEPS_TAG)
+    depsUrl.set("https://github.com/${DEPS_ORGANIZATION}/${DEPS_REPO}/releases/download/${DEPS_TAG}/${DEPS_ASSET}")
+    depsSha256.set(DEPS_SHA256)
+    outputDir.set(rootProject.layout.projectDirectory.dir("libs"))
+}
+
+tasks.configureEach { task ->
+    if (task.name == "preBuild" ||
+        task.name.startsWith("configureNdkBuild") ||
+        task.name.startsWith("buildNdkBuild") ||
+        task.name.startsWith("externalNativeBuild")) {
+        task.dependsOn(setupDeps)
+    }
+}
+
+android {
+    ndkVersion "29.0.14206865"
+
+    compileSdk 37
+
+    namespace 'com.limelight'
+
+    defaultConfig {
+        // LYNK PATCH: raised from 21 to match the TV shell (androidx.tv and DataStore need 24).
+        minSdk 24
+
+        // LYNK PATCH: this module is a library. The single non-root flavor's settings are inlined here.
+        buildConfigField "boolean", "ROOT_BUILD", "false"
+        // Upstream reads BuildConfig.APPLICATION_ID, which a library does not have. Value of the consuming app.
+        buildConfigField "String", "APPLICATION_ID", "\"com.lynk.tv\""
+        externalNativeBuild {
+            ndkBuild {
+                arguments "PRODUCT_FLAVOR=nonRoot"
+            }
+        }
+
+        // Generate native debug symbols to allow Google Play to symbolicate our native crashes
+        ndk.debugSymbolLevel = 'FULL'
+    }
+
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
+
+    compileOptions {
+        encoding "UTF-8"
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+
+    lint {
+        disable 'MissingTranslation'
+        lintConfig file('lint.xml')
+    }
+
+    buildTypes {
+        debug {
+            resValue "string", "app_label", "Moonlight (Debug)"
+            resValue "string", "app_label_root", "Moonlight (Root Debug)"
+        }
+        release {
+            // To whomever is releasing/using an APK in release mode with
+            // Moonlight's official application ID, please stop. I see every
+            // single one of your crashes in my Play Console and it makes
+            // Moonlight's reliability look worse and makes it more difficult
+            // to distinguish real crashes from your crashy VR app. Seriously,
+            // 44 of the *same* native crash in 72 hours and a few each of
+            // several other crashes.
+            //
+            // This is technically not your fault. I would have hoped Google
+            // would validate the signature of the APK before attributing
+            // the crash to it. I asked their Play Store support about this
+            // and they said they don't and don't have plans to, so that sucks.
+            //
+            // In any case, it's bad form to release an APK using someone
+            // else's application ID. There is no legitimate reason, that
+            // anyone would need to comment out the following line, except me
+            // when I release an official signed Moonlight build. If you feel
+            // like doing so would solve something, I can tell you it will not.
+            // You can't upgrade an app while retaining data without having the
+            // same signature as the official version. Nor can you post it on
+            // the Play Store, since that application ID is already taken.
+            // Reputable APK hosting websites similarly validate the signature
+            // is consistent with the Play Store and won't allow an APK that
+            // isn't signed the same as the original.
+            //
+            // I wish any and all people using Moonlight as the basis of other
+            // cool projects the best of luck with their efforts. All I ask
+            // is to please change the applicationId before you publish.
+            //
+            // TL;DR: Leave the following line alone!
+            resValue "string", "app_label", "Moonlight"
+            resValue "string", "app_label_root", "Moonlight (Root)"
+
+            // LYNK PATCH: a library is not minified; the consuming app decides.
+        }
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path "src/main/jni/Android.mk"
+        }
+    }
+
+}
+
+dependencies {
+    implementation 'org.jcodec:jcodec:0.2.5'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.0'
+    implementation 'org.jmdns:jmdns:3.6.3'
+    implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
+
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+}

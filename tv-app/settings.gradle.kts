@@ -11,8 +11,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Only for the Moonlight module's controller extension library.
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroup("com.github.cgutman") }
+        }
     }
 }
 
 rootProject.name = "lynk-tv"
 include(":app")
+include(":moonlight")
