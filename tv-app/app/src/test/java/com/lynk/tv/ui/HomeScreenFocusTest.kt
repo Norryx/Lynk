@@ -38,7 +38,7 @@ class HomeScreenFocusTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         rule.setContent {
             LynkTheme {
-                HomeScreen(HostSnapshot.Initial, export, "0.1.0 (test)", onExportDiagnostics = { exportClicks++ })
+                HomeScreen(HostSnapshot.Initial, null, null, export, "0.1.0 (test)", onOpenPc = {}, onExportDiagnostics = { exportClicks++ })
             }
         }
     }

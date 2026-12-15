@@ -33,6 +33,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.lynk.tv.ExportState
+import com.lynk.tv.Notice
+import com.lynk.tv.pairing.PairedHost
 import com.lynk.tv.R
 import com.lynk.tv.host.HostSnapshot
 import com.lynk.tv.host.HostState
@@ -48,8 +50,11 @@ object HomeTags {
 @Composable
 fun HomeScreen(
     host: HostSnapshot,
+    paired: PairedHost?,
+    notice: Notice?,
     exportState: ExportState,
     versionName: String,
+    onOpenPc: () -> Unit,
     onExportDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -85,9 +90,13 @@ fun HomeScreen(
             )
             HomeCard(
                 title = stringResource(R.string.home_pc_title),
-                body = stateLabel(host.state) + ". " + stringResource(R.string.home_pc_not_paired),
+                body = if (paired == null) {
+                    stringResource(R.string.pc_not_connected)
+                } else {
+                    stringResource(R.string.pc_connected_as, paired.name, stateLabel(host.state))
+                },
                 tag = HomeTags.PcCard,
-                onClick = {},
+                onClick = onOpenPc,
                 modifier = Modifier.weight(1f),
             )
             HomeCard(
@@ -104,6 +113,14 @@ fun HomeScreen(
                 tag = HomeTags.HelpCard,
                 onClick = onExportDiagnostics,
                 modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (notice != null) {
+            Spacer(Modifier.height(24.dp))
+            Text(
+                stringResource(if (notice == Notice.Unpaired) R.string.notice_unpaired else R.string.notice_identity),
+                fontSize = 20.sp, color = LynkColors.StatusProgress,
             )
         }
 
@@ -174,7 +191,7 @@ private fun StatusBadge(host: HostSnapshot) {
 }
 
 @Composable
-internal fun stateLabel(state: HostState): String = stringResource(
+fun stateLabel(state: HostState): String = stringResource(
     when (state) {
         HostState.Offline -> R.string.state_offline
         HostState.Starting -> R.string.state_starting

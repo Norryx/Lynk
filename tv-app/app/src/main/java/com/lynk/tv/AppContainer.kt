@@ -3,18 +3,24 @@ package com.lynk.tv
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import com.lynk.tv.diagnostics.DiagnosticExporter
+import com.lynk.tv.discovery.HostDiscovery
 import com.lynk.tv.logging.AppLog
 import com.lynk.tv.logging.FileLogSink
+import com.lynk.tv.pairing.KeystoreSecretBox
+import com.lynk.tv.pairing.PairedHostStore
 import com.lynk.tv.settings.SettingsRepository
 import java.io.File
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
+private val Context.pairingDataStore by preferencesDataStore(name = "pairing")
 
 /** Manual dependency container; replace with Hilt only if the graph outgrows this. */
 class AppContainer(context: Context) {
     val logSink = FileLogSink(File(context.filesDir, "logs"))
     val settings = SettingsRepository(context.settingsDataStore)
     val diagnostics = DiagnosticExporter(context, logSink)
+    val pairedHost = PairedHostStore(context.pairingDataStore, KeystoreSecretBox())
+    val discovery = HostDiscovery(context)
 
     init {
         AppLog.install(logSink)

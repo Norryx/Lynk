@@ -1,0 +1,103 @@
+package com.lynk.tv.pairing
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
+import java.io.Closeable
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.util.concurrent.Executors
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+
+enum class Decision { Pending, Approve, Reject, Expire }
+
+/** A PC companion over real HTTPS with a self-signed certificate, implementing the pairing protocol. */
+class FakePc(
+    val cert: HeldCertificate = HeldCertificate.Builder().commonName("Lynk Host").ecdsa256().build(),
+    var decision: Decision = Decision.Approve,
+    var rateLimited: Boolean = false,
+) : Closeable {
+    val fingerprint: String = PairingCrypto.sha256Hex(cert.certificate.encoded)
+    val credential = "ab".repeat(32)
+    var lastCode: String? = null
+    val requests = mutableListOf<String>()
+
+    private var tvNonce: ByteArray? = null
+    private var commit: String? = null
+    private var claimHash: String? = null
+    private val pcNonce = ByteArray(16) { it.toByte() }
+    private val json = Json { ignoreUnknownKeys = true }
+    private val server: HttpsServer = HttpsServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+        httpsConfigurator = HttpsConfigurator(HandshakeCertificates.Builder().heldCertificate(cert).build().sslContext())
+        executor = Executors.newCachedThreadPool()
+        createContext("/") { ex -> handle(ex) }
+        start()
+    }
+
+    val port: Int get() = server.address.port
+
+    private fun reply(ex: HttpExchange, status: Int, body: String) {
+        val bytes = body.toByteArray()
+        ex.responseHeaders.add("Content-Type", "application/json")
+        ex.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+        if (bytes.isNotEmpty()) ex.responseBody.use { it.write(bytes) }
+        ex.close()
+    }
+
+    private fun error(ex: HttpExchange, status: Int, code: String, retryable: Boolean = false) =
+        reply(ex, status, """{"code":"$code","message":"x","retryable":$retryable}""")
+
+    private fun handle(ex: HttpExchange) {
+        val path = ex.requestURI.path
+        requests += "${ex.requestMethod} $path"
+        val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
+        val obj = if (body.isBlank()) null else json.parseToJsonElement(body) as? JsonObject
+        fun field(name: String) = (obj?.get(name) as? JsonPrimitive)?.content
+        val auth = ex.requestHeaders.getFirst("Authorization")
+
+        when {
+            path == "/api/v1/health" ->
+                reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"ready","apiVersion":"0.2.0","activeSessionId":null}""")
+
+            path == "/api/v1/host/status" ->
+                if (auth == "Bearer $credential") {
+                    reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"streaming","apiVersion":"0.2.0","activeSessionId":"s1"}""")
+                } else {
+                    error(ex, 401, "unauthorized")
+                }
+
+            path == "/api/v1/pairing/challenges" -> {
+                if (rateLimited) return error(ex, 429, "rate_limited", retryable = true)
+                commit = field("commit")
+                claimHash = field("claimSecretHash")
+                reply(ex, 201, """{"challengeId":"c1","pcNonce":"${pcNonce.toHex()}","expiresAt":"2026-12-15T12:02:00+00:00"}""")
+            }
+
+            path.endsWith("/reveal") -> {
+                val nonce = field("tvNonce")!!.hexToBytes()
+                if (PairingCrypto.sha256Hex(nonce) != commit) return error(ex, 400, "commit_mismatch")
+                tvNonce = nonce
+                lastCode = PairingCrypto.computeCode(fingerprint.hexToBytes(), pcNonce, nonce)
+                reply(ex, 204, "")
+            }
+
+            path.endsWith("/claim") -> {
+                if (PairingCrypto.sha256Hex(field("claimSecret")!!.hexToBytes()) != claimHash) return error(ex, 401, "unauthorized")
+                when (decision) {
+                    Decision.Pending -> reply(ex, 202, """{"status":"pending"}""")
+                    Decision.Approve -> reply(ex, 200, """{"status":"approved","credential":"$credential","hostId":"host-1"}""")
+                    Decision.Reject -> error(ex, 410, "pairing_rejected")
+                    Decision.Expire -> error(ex, 410, "pairing_expired")
+                }
+            }
+
+            else -> error(ex, 404, "not_found")
+        }
+    }
+
+    override fun close() = server.stop(0)
+}

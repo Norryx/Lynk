@@ -2,6 +2,7 @@ package com.lynk.tv
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
@@ -10,6 +11,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.lynk.tv.ui.home.HomeScreen
+import com.lynk.tv.ui.home.stateLabel
+import com.lynk.tv.ui.pairing.DiscoverScreen
+import com.lynk.tv.ui.pairing.ManualScreen
+import com.lynk.tv.ui.pairing.PairedScreen
+import com.lynk.tv.ui.pairing.PairingScreen
 import com.lynk.tv.ui.theme.LynkTheme
 import kotlinx.coroutines.launch
 
@@ -34,12 +40,43 @@ class MainActivity : ComponentActivity() {
             LynkTheme {
                 val host by viewModel.host.collectAsStateWithLifecycle()
                 val export by viewModel.export.collectAsStateWithLifecycle()
-                HomeScreen(
-                    host = host,
-                    exportState = export,
-                    versionName = BuildConfig.VERSION_NAME + " (" + BuildConfig.GIT_SHA + ")",
-                    onExportDiagnostics = viewModel::exportDiagnostics,
-                )
+                val screen by viewModel.screen.collectAsStateWithLifecycle()
+                val paired by viewModel.paired.collectAsStateWithLifecycle()
+                val notice by viewModel.notice.collectAsStateWithLifecycle()
+                val discover by viewModel.discover.collectAsStateWithLifecycle()
+                val manual by viewModel.manual.collectAsStateWithLifecycle()
+                val pairing by viewModel.pairing.collectAsStateWithLifecycle()
+
+                BackHandler(enabled = screen != Screen.Home) { viewModel.back() }
+
+                when (val current = screen) {
+                    Screen.Home -> HomeScreen(
+                        host = host,
+                        paired = paired,
+                        notice = notice,
+                        exportState = export,
+                        versionName = BuildConfig.VERSION_NAME + " (" + BuildConfig.GIT_SHA + ")",
+                        onOpenPc = viewModel::openPc,
+                        onExportDiagnostics = viewModel::exportDiagnostics,
+                    )
+                    Screen.Discover -> DiscoverScreen(
+                        state = discover,
+                        onSelect = viewModel::selectHost,
+                        onSearchAgain = viewModel::startDiscovery,
+                        onEnterAddress = viewModel::openManual,
+                    )
+                    Screen.Manual -> ManualScreen(manual, onConnect = viewModel::submitManual)
+                    is Screen.Pairing -> PairingScreen(
+                        target = current.target,
+                        state = pairing,
+                        onCancel = viewModel::back,
+                        onTryAgain = viewModel::retryPairing,
+                        onDone = viewModel::finishPairing,
+                    )
+                    Screen.Paired -> paired?.let {
+                        PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)
+                    }
+                }
             }
         }
     }
