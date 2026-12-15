@@ -33,9 +33,18 @@
         </activity>
 
         <!-- The Moonlight module's own launcher screen is not used. Drop its launcher entries so the TV shows one app. -->
-        <activity android:name="com.limelight.PcView" android:exported="true" tools:node="merge">
+        <activity android:name="com.limelight.PcView" android:exported="false" tools:replace="android:exported" tools:node="merge">
             <intent-filter tools:node="removeAll" />
         </activity>
+
+        <!-- Other Moonlight components Lynk does not expose to other apps. -->
+        <activity android:name="com.limelight.ShortcutTrampoline" android:exported="false" tools:replace="android:exported" tools:node="merge" />
+        <provider
+            android:name="com.limelight.PosterContentProvider"
+            android:authorities="poster.${applicationId}"
+            android:exported="false"
+            tools:replace="android:exported"
+            tools:node="merge" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -262,6 +262,7 @@ public sealed record SunshineApiResult(bool Ok, int StatusCode, string? Body);
 public sealed class SunshineClient : IDisposable
 {
     public const int DefaultPort = 47990;
+    public static readonly TimeSpan PinTimeout = TimeSpan.FromSeconds(60);
 
     private readonly HttpClient _http;
 
@@ -275,7 +276,7 @@ public sealed class SunshineClient : IDisposable
         })
         {
             BaseAddress = baseAddress,
-            Timeout = TimeSpan.FromSeconds(10),
+            Timeout = Timeout.InfiniteTimeSpan, // each call sets its own limit below
         };
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
@@ -299,10 +300,13 @@ public sealed class SunshineClient : IDisposable
         }
     }
 
-    private async Task<SunshineApiResult> SendAsync(HttpMethod method, string path, JsonNode? body = null, CancellationToken ct = default)
+    private async Task<SunshineApiResult> SendAsync(HttpMethod method, string path, JsonNode? body = null, CancellationToken ct = default, TimeSpan? timeout = null)
     {
         try
         {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(timeout ?? TimeSpan.FromSeconds(10));
+            ct = limit.Token;
             using var request = new HttpRequestMessage(method, path);
             if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
@@ -371,8 +375,12 @@ public sealed class SunshineClient : IDisposable
         var match = pending?.FirstOrDefault(p => p.Address == clientAddress);
         if (match is null) return false;
         var body = new JsonObject { ["pairing_id"] = match.Id, ["pin"] = pin, ["name"] = deviceName };
-        var result = await SendAsync(HttpMethod.Post, "/api/pin", body, ct).ConfigureAwait(false);
-        return result.Ok && result.Body is not null && result.Body.Contains("\"status\":true");
+        // The host holds this response open until the TV has finished its side of the pairing exchange, which on a slow TV
+        // takes far longer than a normal call, so it gets its own long timeout (the client-wide one is 10 s).
+        var result = await SendAsync(HttpMethod.Post, "/api/pin", body, ct, PinTimeout).ConfigureAwait(false);
+        if (!result.Ok || result.Body is null) return false;
+        try { return (JsonNode.Parse(result.Body) as JsonObject)?["status"]?.GetValue<bool>() == true; }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
     }
 
     /// <summary>

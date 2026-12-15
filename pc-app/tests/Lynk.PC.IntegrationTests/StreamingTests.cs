@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
@@ -331,6 +331,7 @@ internal sealed class FakeSunshine : IAsyncDisposable
     public string? LastPin { get; private set; }
     public string? LastPairingId { get; private set; }
     public List<(string Id, string Address)> Pending { get; } = [];
+    public TimeSpan PinDelay { get; set; }
     public int Port { get; }
 
     public FakeSunshine(string user, string password)
@@ -368,6 +369,7 @@ internal sealed class FakeSunshine : IAsyncDisposable
             var id = (string?)body["pairing_id"];
             if (id is null || id.Length != 32) return Results.Json(new { error = "pairing_id must contain exactly 32 hexadecimal characters", status = false }, statusCode: 400);
             if (!Pending.Any(p => p.Id == id)) return Results.Json(new { status = false });
+            if (PinDelay > TimeSpan.Zero) await Task.Delay(PinDelay);
             LastPin = (string?)body["pin"];
             LastPairingId = id;
             return Results.Json(new { status = true });
@@ -455,6 +457,16 @@ public class SunshineClientTests
 
         Assert.Equal("1234", host.LastPin);
         Assert.Equal(id, host.LastPairingId); // the pairing from that TV, not the other one
+    }
+
+    [Fact]
+    public async Task A_pin_call_that_the_host_holds_open_longer_than_a_normal_call_still_succeeds()
+    {
+        await using var host = new FakeSunshine("lynk", "pw") { PinDelay = TimeSpan.FromSeconds(11) };
+        using var client = host.Client("lynk", "pw");
+        host.Pending.Add((new string('a', 32), "192.168.100.84"));
+
+        Assert.True(await client.SubmitPinAsync("1234", "Bed TV", "192.168.100.84"));
     }
 
     [Fact]

@@ -69,6 +69,6 @@ Patch list (all in `moonlight/build.gradle` unless noted):
 6. `app/src/main/AndroidManifest.xml`: removes the launcher intent filters of `com.limelight.PcView` so the TV has a single Lynk icon.
 7. `settings.gradle.kts`: JitPack repository restricted to `com.github.cgutman` (ShieldControllerExtensions).
 
-Updating upstream: re-copy `app/`, strip `.git`, reapply the patch list, rebuild, update the commits above. The module's manifest permits cleartext traffic (Moonlight talks plain HTTP to the host for pairing and server info); Lynk's own companion API is HTTPS only and pins the host certificate in code.
+Updating upstream: re-copy `app/`, strip `.git`, reapply the patch list, rebuild, update the commits above. The module's manifest merges into the app: its network security config permits cleartext traffic for the whole app, not just the module (Moonlight talks plain HTTP to the host for pairing and server info). Lynk's own companion API is HTTPS only and pins the host certificate in code, but the platform no longer enforces that. Its `PcView`, `ShortcutTrampoline` and `PosterContentProvider` are set to `exported=false` in the app manifest. Review the merged manifest (`app/build/intermediates/merged_manifests`) when updating upstream.
 
 Licensing: the TV app as a whole is distributed under GPL-3.0 because it contains Moonlight; keep upstream notices and offer the corresponding source with any binary.
