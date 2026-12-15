@@ -37,8 +37,16 @@ class StreamProbeActivity : Activity() {
                 val uniqueId = IdentityManager(this).uniqueId
                 var http = NvHTTP(ComputerDetails.AddressTuple(host, NvHTTP.DEFAULT_HTTP_PORT), 0, uniqueId, null, crypto)
 
-                var serverCert: java.security.cert.X509Certificate? = null
-                if (http.pairState != PairingManager.PairState.PAIRED) {
+                // Moonlight needs the host certificate it learned while pairing; without it the host looks unpaired.
+                val prefs = getSharedPreferences("probe", MODE_PRIVATE)
+                var serverCert: java.security.cert.X509Certificate? = prefs.getString("cert", null)?.let {
+                    java.security.cert.CertificateFactory.getInstance("X.509")
+                        .generateCertificate(java.io.ByteArrayInputStream(android.util.Base64.decode(it, android.util.Base64.NO_WRAP))) as java.security.cert.X509Certificate
+                }
+                if (serverCert != null) {
+                    http = NvHTTP(ComputerDetails.AddressTuple(host, NvHTTP.DEFAULT_HTTP_PORT), 0, uniqueId, serverCert, crypto)
+                }
+                if (serverCert == null && http.pairState != PairingManager.PairState.PAIRED) {
                     if (pin == null) return@thread finishWith("not paired and no --es pin given")
                     show("Pairing with PIN $pin. Submit it on the host now.")
                     val pm = http.pairingManager
@@ -46,17 +54,20 @@ class StreamProbeActivity : Activity() {
                     Log.i(TAG, "pair result: $result")
                     if (result != PairingManager.PairState.PAIRED) return@thread finishWith("pairing failed: $result")
                     serverCert = pm.pairedCert
+                    prefs.edit().putString("cert", android.util.Base64.encodeToString(serverCert!!.encoded, android.util.Base64.NO_WRAP)).apply()
                 }
 
                 val details = http.getComputerDetails(true)
                 // After pairing the host certificate is pinned for HTTPS; reuse the stored one if already paired.
                 val cert = serverCert ?: details.serverCert
                 http = NvHTTP(ComputerDetails.AddressTuple(host, NvHTTP.DEFAULT_HTTP_PORT), details.httpsPort, uniqueId, cert, crypto)
+                Log.i(TAG, "raw app list: " + http.appListRaw.replace("\n", " "))
                 val apps = http.appList
                 Log.i(TAG, "host apps: " + apps.joinToString { "${it.appName}=${it.appId}" })
                 val app = apps.firstOrNull { it.appName.equals(appName, ignoreCase = true) }
                     ?: return@thread finishWith("app '$appName' not in host list: " + apps.joinToString { it.appName })
 
+                if (intent.getBooleanExtra("listOnly", false)) return@thread finishWith("apps: " + apps.joinToString { "${it.appName}=${it.appId}" })
                 show("Starting stream of ${app.appName}")
                 val start = Intent(this, Game::class.java).apply {
                     putExtra(Game.EXTRA_HOST, host)
