@@ -329,6 +329,8 @@ internal sealed class FakeSunshine : IAsyncDisposable
     public X509Certificate2 Certificate { get; }
     public List<JsonObject> Apps { get; } = [];
     public string? LastPin { get; private set; }
+    public string? LastPairingId { get; private set; }
+    public List<(string Id, string Address)> Pending { get; } = [];
     public int Port { get; }
 
     public FakeSunshine(string user, string password)
@@ -359,9 +361,15 @@ internal sealed class FakeSunshine : IAsyncDisposable
             return Results.Json(new { status = true });
         });
         _app.MapDelete("/api/apps/{index:int}", (int index) => { Apps.RemoveAt(index); return Results.Json(new { status = true }); });
+        _app.MapGet("/api/pin", () => Results.Json(new { pairings = Pending.Select(p => new { id = p.Id, address = p.Address, name = "Chromecast" }) }));
         _app.MapPost("/api/pin", async (HttpRequest r) =>
         {
-            LastPin = (string?)JsonNode.Parse(await new StreamReader(r.Body).ReadToEndAsync())!["pin"];
+            var body = JsonNode.Parse(await new StreamReader(r.Body).ReadToEndAsync())!;
+            var id = (string?)body["pairing_id"];
+            if (id is null || id.Length != 32) return Results.Json(new { error = "pairing_id must contain exactly 32 hexadecimal characters", status = false }, statusCode: 400);
+            if (!Pending.Any(p => p.Id == id)) return Results.Json(new { status = false });
+            LastPin = (string?)body["pin"];
+            LastPairingId = id;
             return Results.Json(new { status = true });
         });
         _app.StartAsync().GetAwaiter().GetResult();
@@ -439,8 +447,25 @@ public class SunshineClientTests
         await using var host = new FakeSunshine("lynk", "pw");
         using var client = host.Client("lynk", "pw");
 
-        Assert.True(await client.SubmitPinAsync("1234", "Bed TV"));
+        var id = new string('a', 32);
+        host.Pending.Add((new string('b', 32), "192.168.100.50"));
+        host.Pending.Add((id, "192.168.100.84"));
+
+        Assert.True(await client.SubmitPinAsync("1234", "Bed TV", "192.168.100.84"));
+
         Assert.Equal("1234", host.LastPin);
+        Assert.Equal(id, host.LastPairingId); // the pairing from that TV, not the other one
+    }
+
+    [Fact]
+    public async Task Pin_is_not_sent_when_no_pairing_from_that_address_is_waiting()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        using var client = host.Client("lynk", "pw");
+        host.Pending.Add((new string('b', 32), "192.168.100.50"));
+
+        Assert.False(await client.SubmitPinAsync("1234", "Bed TV", "192.168.100.84"));
+        Assert.Null(host.LastPin);
     }
 
     [Fact]

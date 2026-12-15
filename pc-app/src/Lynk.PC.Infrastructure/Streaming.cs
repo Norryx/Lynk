@@ -343,9 +343,37 @@ public sealed class SunshineClient : IDisposable
     public async Task<bool> DeleteAppAsync(int index, CancellationToken ct = default)
         => (await SendAsync(HttpMethod.Delete, $"/api/apps/{index}", null, ct).ConfigureAwait(false)).Ok;
 
-    /// <summary>Hands the streaming host the pairing PIN a TV is showing. Not wired to the TV until the Moonlight part lands.</summary>
-    public async Task<bool> SubmitPinAsync(string pin, string deviceName, CancellationToken ct = default)
-        => (await SendAsync(HttpMethod.Post, "/api/pin", new JsonObject { ["pin"] = pin, ["name"] = deviceName }, ct).ConfigureAwait(false)).Ok;
+    /// <summary>A pairing the host is waiting to finish: the client asked to pair and needs its PIN confirmed.</summary>
+    public sealed record PendingPairing(string Id, string Address, string Name);
+
+    public async Task<IReadOnlyList<PendingPairing>?> GetPendingPairingsAsync(CancellationToken ct = default)
+    {
+        var r = await SendAsync(HttpMethod.Get, "/api/pin", null, ct).ConfigureAwait(false);
+        if (!r.Ok || r.Body is null) return null;
+        try
+        {
+            var list = (JsonNode.Parse(r.Body) as JsonObject)?["pairings"] as JsonArray;
+            return list?.OfType<JsonObject>()
+                .Select(p => new PendingPairing((string?)p["id"] ?? "", (string?)p["address"] ?? "", (string?)p["name"] ?? ""))
+                .Where(p => p.Id.Length > 0)
+                .ToList();
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Completes a pairing with the PIN a TV is showing. This host version needs the id of the pending pairing, so the
+    /// request is matched by the TV's address. Returns false if no pairing from that address is waiting or the PIN is refused.
+    /// </summary>
+    public async Task<bool> SubmitPinAsync(string pin, string deviceName, string clientAddress, CancellationToken ct = default)
+    {
+        var pending = await GetPendingPairingsAsync(ct).ConfigureAwait(false);
+        var match = pending?.FirstOrDefault(p => p.Address == clientAddress);
+        if (match is null) return false;
+        var body = new JsonObject { ["pairing_id"] = match.Id, ["pin"] = pin, ["name"] = deviceName };
+        var result = await SendAsync(HttpMethod.Post, "/api/pin", body, ct).ConfigureAwait(false);
+        return result.Ok && result.Body is not null && result.Body.Contains("\"status\":true");
+    }
 
     /// <summary>
     /// Makes Sunshine's list match the catalog. Applies one change, re-reads the list (Sunshine re-sorts
