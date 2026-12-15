@@ -30,7 +30,7 @@ public enum ElevatedSetupOutcome { Done, Cancelled, Failed }
 public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, ILogger<StreamingHost>? logger = null)
 {
     /// <summary>Raise when the elevated step gains a setting, so already configured PCs are offered the update once.</summary>
-    public const int CurrentSettingsRevision = 1;
+    public const int CurrentSettingsRevision = 2;
 
     public const string ElevatedArgument = "--configure-streaming";
 
@@ -57,7 +57,7 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         if (SettingsOutdated)
         {
             return new StreamingInfo(StreamingStatus.NeedsSetup,
-                "Lynk has an update for the streaming setup (it hides the streaming host's tray icon). Windows will ask for administrator approval.", "Apply update");
+                "Lynk has an update for the streaming setup (the picture is sent at the TV's own resolution, and the tray icon is hidden). Windows will ask for administrator approval.", "Apply update");
         }
 
         using var client = CreateClient(sunshine);

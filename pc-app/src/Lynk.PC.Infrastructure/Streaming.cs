@@ -188,6 +188,11 @@ public sealed class SunshineConfigurator(
             var next = SunshineConfFile.SetOption(current, "origin_web_ui_allowed", "pc");
             // No tray icon or desktop notifications: to an everyday user a program they did not choose to run looks unwanted.
             next = SunshineConfFile.SetOption(next, "system_tray", "disabled");
+            // Stream the display at the resolution the TV asks for (and restore it afterwards) instead of scaling the
+            // desktop's own, possibly ultrawide, resolution down. ensure_active leaves other displays alone; the host's
+            // default (disabled) switches all of these display options off.
+            next = SunshineConfFile.SetOption(next, "dd_configuration_option", "ensure_active");
+            next = SunshineConfFile.SetOption(next, "dd_resolution_option", "auto");
             var temp = conf + ".lynk-tmp";
             await File.WriteAllTextAsync(temp, next, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
             File.Move(temp, conf, overwrite: true);

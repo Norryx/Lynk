@@ -30,6 +30,11 @@ class StreamProbeActivity : Activity() {
         val host = intent.getStringExtra("host") ?: return finishWith("missing --es host")
         val pin = intent.getStringExtra("pin")
         val appName = intent.getStringExtra("app") ?: "Desktop"
+        // Optional stream size for the test, written to Moonlight's own settings (for example --es res 1920x1080 --es fps 60).
+        val settings = android.preference.PreferenceManager.getDefaultSharedPreferences(this).edit()
+        intent.getStringExtra("res")?.let { settings.putString("list_resolution", it) }
+        intent.getStringExtra("fps")?.let { settings.putString("list_fps", it) }
+        settings.apply()
 
         thread(name = "stream-probe") {
             try {
