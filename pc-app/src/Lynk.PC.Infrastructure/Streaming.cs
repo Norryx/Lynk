@@ -278,12 +278,22 @@ public sealed class SunshineClient : IDisposable
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
     }
 
-    public static byte[]? LoadHostCertificate(string sunshineDirectory)
+    /// <summary>Where the host keeps its public certificate. The folder also holds the private key, so only administrators can read it.</summary>
+    public static string HostCertificatePath(string sunshineDirectory) => Path.Combine(sunshineDirectory, "config", "credentials", "cacert.pem");
+
+    /// <summary>Reads a PEM certificate (the public part only). Null if missing, unreadable or not a certificate.</summary>
+    public static byte[]? LoadCertificate(string pemPath)
     {
-        var pem = Path.Combine(sunshineDirectory, "config", "credentials", "cacert.pem");
-        if (!File.Exists(pem)) return null;
-        using var cert = X509Certificate2.CreateFromPem(File.ReadAllText(pem));
-        return cert.RawData;
+        try
+        {
+            if (!File.Exists(pemPath)) return null;
+            using var cert = X509Certificate2.CreateFromPem(File.ReadAllText(pemPath));
+            return cert.RawData;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            return null;
+        }
     }
 
     private async Task<SunshineApiResult> SendAsync(HttpMethod method, string path, JsonNode? body = null, CancellationToken ct = default)

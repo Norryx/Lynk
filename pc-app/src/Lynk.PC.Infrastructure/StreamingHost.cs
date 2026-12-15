@@ -69,7 +69,7 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         status ??= detect();
         if (!status.Installed || status.InstallDirectory is null) return null;
         var password = _credentials.TryLoadPassword();
-        var cert = SunshineClient.LoadHostCertificate(status.InstallDirectory);
+        var cert = SunshineClient.LoadCertificate(paths.StreamingHostCertFile);
         if (password is null || cert is null) return null;
         return new SunshineClient(new Uri($"https://127.0.0.1:{SunshineClient.DefaultPort}"), StreamingCredentialStore.UserName, password, cert);
     }
@@ -114,8 +114,17 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             SunshineConfigurator.RestartServiceAsync, logger)
             .ConfigureAsync(StreamingCredentialStore.UserName, password, ct).ConfigureAwait(false);
 
-        if (result == ConfigureResult.Ok) _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow });
-        return (int)result;
+        if (result != ConfigureResult.Ok) return (int)result;
+
+        // The normal (non-elevated) app cannot read the host's credentials folder, so hand it the public
+        // certificate it must pin. Only this one file is copied; the private key stays where it is.
+        var pem = SunshineClient.LoadCertificate(SunshineClient.HostCertificatePath(dir));
+        if (pem is null) return (int)ConfigureResult.ConfigFailed;
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.StreamingHostCertFile)!);
+        File.Copy(SunshineClient.HostCertificatePath(dir), paths.StreamingHostCertFile, overwrite: true);
+
+        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow });
+        return (int)ConfigureResult.Ok;
     }
 
     /// <summary>Brings the host's app list in line with the catalog. Safe to call often; calls are serialized.</summary>

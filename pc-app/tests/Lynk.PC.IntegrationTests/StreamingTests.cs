@@ -407,8 +407,10 @@ public class SunshineClientTests
                 .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
             File.WriteAllText(Path.Combine(dir, "config", "credentials", "cacert.pem"), cert.ExportCertificatePem());
 
-            Assert.Equal(cert.RawData, SunshineClient.LoadHostCertificate(dir));
-            Assert.Null(SunshineClient.LoadHostCertificate(Path.Combine(dir, "other")));
+            Assert.Equal(cert.RawData, SunshineClient.LoadCertificate(SunshineClient.HostCertificatePath(dir)));
+            Assert.Null(SunshineClient.LoadCertificate(SunshineClient.HostCertificatePath(Path.Combine(dir, "other"))));
+            File.WriteAllText(Path.Combine(dir, "junk.pem"), "not a certificate");
+            Assert.Null(SunshineClient.LoadCertificate(Path.Combine(dir, "junk.pem")));
         }
         finally
         {
