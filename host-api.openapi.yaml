@@ -1,0 +1,138 @@
+openapi: 3.1.0
+info:
+  title: Living Room Stream Host Companion API
+  version: 0.1.0
+  description: >
+    Initial local control-plane contract between the Android TV app and the Windows PC companion.
+    Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
+servers:
+  - url: https://{host}:{port}/api/v1
+    variables:
+      host:
+        default: living-room-pc.local
+      port:
+        default: "47990"
+security:
+  - pairedDevice: []
+components:
+  securitySchemes:
+    pairedDevice:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-device-credential
+  schemas:
+    HostStatus:
+      type: object
+      required: [hostId, displayName, state, apiVersion]
+      properties:
+        hostId: { type: string }
+        displayName: { type: string }
+        state:
+          type: string
+          enum: [starting, ready, streaming, error]
+        apiVersion: { type: string }
+        sunshineReady: { type: boolean }
+        activeSessionId: { type: [string, "null"] }
+    Game:
+      type: object
+      required: [id, title, launchable]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        artworkUrl: { type: [string, "null"], format: uri }
+        launchable: { type: boolean }
+        lastPlayedAt: { type: [string, "null"], format: date-time }
+    PairingChallenge:
+      type: object
+      required: [challengeId, code, expiresAt]
+      properties:
+        challengeId: { type: string }
+        code: { type: string, minLength: 6, maxLength: 8 }
+        expiresAt: { type: string, format: date-time }
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        retryable: { type: boolean, default: false }
+paths:
+  /health:
+    get:
+      security: []
+      summary: Basic host discovery/readiness probe
+      responses:
+        "200":
+          description: Host companion is reachable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostStatus" }
+  /pairing/challenges:
+    post:
+      security: []
+      summary: Request a short-lived pairing challenge
+      responses:
+        "201":
+          description: Challenge created; PC user must approve it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingChallenge" }
+  /pairing/challenges/{challengeId}/approve:
+    post:
+      security: []
+      summary: Approve a challenge locally on the PC
+      parameters:
+        - in: path
+          name: challengeId
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Pairing approved }
+        "404": { description: Challenge not found or expired }
+  /host/status:
+    get:
+      summary: Read host and Sunshine status
+      responses:
+        "200":
+          description: Current host status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostStatus" }
+  /games:
+    get:
+      summary: List configured launchable games
+      responses:
+        "200":
+          description: Game catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Game" }
+  /games/{gameId}/launch:
+    post:
+      summary: Launch a configured game through Sunshine
+      parameters:
+        - in: path
+          name: gameId
+          required: true
+          schema: { type: string }
+      responses:
+        "202": { description: Launch accepted }
+        "404": { description: Game not found }
+        "409": { description: Host is not ready or another session is active }
+  /sessions/{sessionId}/stop:
+    post:
+      summary: Request graceful session termination
+      parameters:
+        - in: path
+          name: sessionId
+          required: true
+          schema: { type: string }
+      responses:
+        "202": { description: Stop request accepted }
+        "404": { description: Session not found }
