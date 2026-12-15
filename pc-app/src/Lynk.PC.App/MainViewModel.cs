@@ -19,12 +19,11 @@ public sealed record MainViewModelServices(
     Func<Task<string>> ExportDiagnostics,
     Func<Task> Retry,
     Func<Task<IReadOnlyList<CompatibilityCheck>>> RunChecks,
-    Func<Task<string>> InstallSunshine,
-    bool SunshineInstallAvailable,
+    Func<Task<StreamingInfo>> EvaluateStreaming,
+    Func<StreamingStatus, Task<string>> RunStreamingAction,
     TimeProvider Time,
     GameCatalog Games,
-    Func<string?> PickProgram,
-    Func<SunshineStatus> DetectSunshine);
+    Func<string?> PickProgram);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -36,25 +35,15 @@ public sealed partial class MainViewModel : ObservableObject
         DisplayName = settings.DisplayName;
         Version = version.InformationalVersion;
         ConnectionDetails = connectionDetails;
-        SunshineInstallAvailable = services.SunshineInstallAvailable;
         Apply(HostStatusSnapshot.Initial);
         RefreshPending();
         RefreshDevices();
         RefreshGames();
-        RefreshSunshine();
     }
 
     public string DisplayName { get; }
     public string Version { get; }
     public string ConnectionDetails { get; }
-    public bool SunshineInstallAvailable { get; }
-
-    /// <summary>True while Sunshine is not on this PC and an install can be offered.</summary>
-    public bool CanInstallSunshine => SunshineInstallAvailable && !SunshineInstalled;
-
-    public string SunshineInstallHint => SunshineInstallAvailable
-        ? "Installs a tested Sunshine version after you confirm."
-        : "Automatic Sunshine install is not available in this build. Install Sunshine yourself; Lynk will detect it.";
 
     public ObservableCollection<PendingItem> Pending { get; } = [];
     public ObservableCollection<DeviceItem> Devices { get; } = [];
@@ -65,10 +54,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _statusDetail = "";
     [ObservableProperty] private string _lastExportMessage = "";
     [ObservableProperty] private string _setupMessage = "";
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanInstallSunshine))]
-    private bool _sunshineInstalled;
-    [ObservableProperty] private string _sunshineStatusText = "";
+    private StreamingStatus _streamingStatus = StreamingStatus.NotInstalled;
+    [ObservableProperty] private string _streamingText = "Checking the streaming host.";
+    [ObservableProperty] private string _streamingActionText = "";
+    [ObservableProperty] private bool _hasStreamingAction;
     [ObservableProperty] private string _newGameTitle = "";
     [ObservableProperty] private string _newGameLink = "";
     [ObservableProperty] private string _gameMessage = "";
@@ -126,13 +115,13 @@ public sealed partial class MainViewModel : ObservableObject
         HasNoDevices = Devices.Count == 0;
     }
 
-    public void RefreshSunshine()
+    public async Task RefreshStreamingAsync()
     {
-        var status = _s.DetectSunshine();
-        SunshineInstalled = status.Installed;
-        SunshineStatusText = status.Installed
-            ? $"Sunshine is installed (version {status.Version ?? "unknown"}). Service: {status.ServiceState ?? "not found"}."
-            : "Sunshine is not installed on this PC.";
+        var info = await _s.EvaluateStreaming();
+        _streamingStatus = info.Status;
+        StreamingText = info.Message;
+        StreamingActionText = info.ActionText ?? "";
+        HasStreamingAction = info.ActionText is not null;
     }
 
     public void RefreshGames()
@@ -235,15 +224,17 @@ public sealed partial class MainViewModel : ObservableObject
         Checks.Clear();
         foreach (var c in checks) Checks.Add(new CheckItem(c.Title, c.Status.ToString(), c.Detail));
         SetupMessage = "";
-        RefreshSunshine();
+        await RefreshStreamingAsync();
     }
 
     [RelayCommand]
-    private async Task InstallSunshineAsync()
+    private async Task StreamingActionAsync()
     {
-        var message = await _s.InstallSunshine();
+        HasStreamingAction = false;
+        SetupMessage = "Working on it.";
+        var message = await _s.RunStreamingAction(_streamingStatus);
         await RunChecksAsync();
-        SetupMessage = message; // keep the install result visible after the checks refresh
+        SetupMessage = message; // keep the result visible after the checks refresh
     }
 
     [RelayCommand]

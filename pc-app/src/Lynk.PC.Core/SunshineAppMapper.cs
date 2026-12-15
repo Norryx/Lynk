@@ -10,9 +10,21 @@ namespace Lynk.PC.Core;
 /// </summary>
 public static class SunshineAppMapper
 {
+    /// <summary>Stable id for the Sunshine entry of a catalog game, so Lynk can find and update only its own entries.</summary>
+    public static string UuidFor(string gameId)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("lynk-sunshine-app:" + gameId));
+        return new Guid(hash.AsSpan(0, 16)).ToString("D").ToUpperInvariant();
+    }
+
+    /// <summary>
+    /// Only name, uuid, cmd, working-dir and detached are ever emitted. In particular never
+    /// <c>elevated</c> or <c>prep-cmd</c>: Sunshine runs as SYSTEM, so those would run with higher rights
+    /// than the user who added the game.
+    /// </summary>
     public static JsonObject Map(GameEntry game)
     {
-        var app = new JsonObject { ["name"] = game.Title };
+        var app = new JsonObject { ["name"] = game.Title, ["uuid"] = UuidFor(game.Id) };
         switch (game.Kind)
         {
             case GameKind.Executable:
@@ -24,7 +36,6 @@ public static class SunshineAppMapper
                 app["detached"] = new JsonArray(game.Target);
                 break;
         }
-        app["image-path"] = "";
         return app;
     }
 
@@ -34,4 +45,68 @@ public static class SunshineAppMapper
             ["env"] = new JsonObject(),
             ["apps"] = new JsonArray(games.Select(g => (JsonNode)Map(g)).ToArray()),
         }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+}
+
+/// <summary>What has to change in Sunshine's app list so it matches the Lynk catalog.</summary>
+public sealed record AppSyncStep(AppSyncAction Action, int Index, JsonObject? App);
+
+public enum AppSyncAction { Delete, Replace, Add }
+
+/// <summary>
+/// Pure planning of Sunshine app-list changes. Lynk only touches entries it owns, recognised by their
+/// <c>uuid</c>; apps the user added in Sunshine are never changed or removed.
+/// </summary>
+public static class SunshineAppSync
+{
+    /// <summary>
+    /// The next single change to apply, or null when Sunshine already matches. One step at a time
+    /// because Sunshine re-sorts its list on every save, so indices are only valid until the next write.
+    /// </summary>
+    public static AppSyncStep? NextStep(IReadOnlyList<GameEntry> games, JsonArray existing, IReadOnlySet<string> managedUuids)
+    {
+        var desired = games.ToDictionary(g => SunshineAppMapper.UuidFor(g.Id), g => SunshineAppMapper.Map(g), StringComparer.OrdinalIgnoreCase);
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < existing.Count; i++)
+        {
+            if (existing[i] is not JsonObject app) continue;
+            var uuid = (string?)app["uuid"];
+            if (uuid is null) continue;
+            var ours = managedUuids.Contains(uuid) || desired.ContainsKey(uuid);
+            if (!ours) continue;
+
+            if (!desired.TryGetValue(uuid, out var want))
+            {
+                return new AppSyncStep(AppSyncAction.Delete, i, null);
+            }
+
+            present.Add(uuid);
+            if (!Matches(app, want))
+            {
+                return new AppSyncStep(AppSyncAction.Replace, i, want);
+            }
+        }
+
+        foreach (var (uuid, app) in desired)
+        {
+            if (!present.Contains(uuid)) return new AppSyncStep(AppSyncAction.Add, -1, app);
+        }
+        return null;
+    }
+
+    /// <summary>True when every field Lynk sets has the wanted value; fields Sunshine adds on its own are ignored.</summary>
+    private static bool Matches(JsonObject actual, JsonObject wanted)
+    {
+        foreach (var (key, value) in wanted)
+        {
+            var have = actual[key];
+            if (value is null) continue;
+            if (have is null || !JsonNode.DeepEquals(have, value)) return false;
+        }
+        // Fields that would raise privileges must not survive on an entry Lynk owns.
+        return actual["elevated"] is null && actual["prep-cmd"] is null;
+    }
+
+    public static IReadOnlySet<string> DesiredUuids(IEnumerable<GameEntry> games)
+        => games.Select(g => SunshineAppMapper.UuidFor(g.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }

@@ -1,0 +1,418 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
+using Lynk.PC.Core;
+using Lynk.PC.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+
+namespace Lynk.PC.IntegrationTests;
+
+public class SunshineConfFileTests
+{
+    [Fact]
+    public void Adds_the_option_to_an_empty_file()
+        => Assert.Equal("origin_web_ui_allowed = pc\n", SunshineConfFile.SetOption("", "origin_web_ui_allowed", "pc"));
+
+    [Fact]
+    public void Replaces_an_existing_value_and_keeps_every_other_line()
+    {
+        var text = "# my settings\r\nport = 47989\r\norigin_web_ui_allowed = wan\r\nfps = [30,60]\r\n";
+
+        var next = SunshineConfFile.SetOption(text, "origin_web_ui_allowed", "pc");
+
+        Assert.Equal("# my settings\r\nport = 47989\r\norigin_web_ui_allowed = pc\r\nfps = [30,60]\r\n", next);
+    }
+
+    [Fact]
+    public void Ignores_commented_lines_and_removes_duplicates()
+    {
+        var next = SunshineConfFile.SetOption("#origin_web_ui_allowed = wan\norigin_web_ui_allowed = lan\norigin_web_ui_allowed = wan\n", "origin_web_ui_allowed", "pc");
+
+        Assert.Equal("#origin_web_ui_allowed = wan\norigin_web_ui_allowed = pc\n", next);
+    }
+
+    [Fact]
+    public void Does_not_confuse_a_key_that_only_starts_the_same()
+    {
+        var next = SunshineConfFile.SetOption("origin_web_ui_allowed_extra = x\n", "origin_web_ui_allowed", "pc");
+
+        Assert.Contains("origin_web_ui_allowed_extra = x", next);
+        Assert.Equal("pc", SunshineConfFile.GetOption(next, "origin_web_ui_allowed"));
+    }
+}
+
+public sealed class SunshineConfiguratorTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "lynk-sun-" + Guid.NewGuid().ToString("N"));
+    private string Conf => SunshineConfigurator.ConfigPath(_dir);
+
+    public SunshineConfiguratorTests() => Directory.CreateDirectory(Path.GetDirectoryName(Conf)!);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    [Fact]
+    public async Task Sets_account_then_restricts_the_web_ui_then_restarts()
+    {
+        File.WriteAllText(Conf, "port = 47989\norigin_web_ui_allowed = wan\n");
+        var calls = new List<string>();
+        var c = new SunshineConfigurator(_dir,
+            (u, p, _) => { calls.Add($"creds:{u}:{p}"); return Task.FromResult(0); },
+            _ => { calls.Add("restart:" + SunshineConfFile.GetOption(File.ReadAllText(Conf), "origin_web_ui_allowed")); return Task.FromResult(true); });
+
+        var result = await c.ConfigureAsync("lynk", "secret");
+
+        Assert.Equal(ConfigureResult.Ok, result);
+        Assert.Equal(["creds:lynk:secret", "restart:pc"], calls);
+        Assert.Contains("port = 47989", File.ReadAllText(Conf));
+        Assert.False(File.Exists(Conf + ".lynk-tmp"));
+    }
+
+    [Fact]
+    public async Task Failed_account_command_changes_no_configuration_and_does_not_restart()
+    {
+        File.WriteAllText(Conf, "origin_web_ui_allowed = wan\n");
+        var restarted = false;
+        var c = new SunshineConfigurator(_dir, (_, _, _) => Task.FromResult(1), _ => { restarted = true; return Task.FromResult(true); });
+
+        Assert.Equal(ConfigureResult.CredentialsFailed, await c.ConfigureAsync("lynk", "x"));
+        Assert.Equal("wan", SunshineConfFile.GetOption(File.ReadAllText(Conf), "origin_web_ui_allowed"));
+        Assert.False(restarted);
+    }
+
+    [Fact]
+    public async Task A_failed_restart_is_reported()
+    {
+        var c = new SunshineConfigurator(_dir, (_, _, _) => Task.FromResult(0), _ => Task.FromResult(false));
+        Assert.Equal(ConfigureResult.RestartFailed, await c.ConfigureAsync("lynk", "x"));
+    }
+
+    [Fact]
+    public async Task A_missing_installation_is_reported()
+    {
+        var c = new SunshineConfigurator(Path.Combine(_dir, "nowhere"), (_, _, _) => Task.FromResult(0), _ => Task.FromResult(true));
+        Assert.Equal(ConfigureResult.SunshineMissing, await c.ConfigureAsync("lynk", "x"));
+    }
+}
+
+public sealed class StreamingStoresTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "lynk-str-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    [Fact]
+    public void Password_is_random_stable_and_not_stored_in_clear()
+    {
+        var path = Path.Combine(_dir, "c.dpapi");
+        var store = new StreamingCredentialStore(path);
+
+        var first = store.LoadOrCreatePassword();
+
+        Assert.True(first.Length >= 24);
+        Assert.Equal(first, store.LoadOrCreatePassword());
+        Assert.Equal(first, new StreamingCredentialStore(path).TryLoadPassword());
+        Assert.DoesNotContain(first, File.ReadAllText(path, System.Text.Encoding.Latin1));
+        Assert.NotEqual(first, new StreamingCredentialStore(Path.Combine(_dir, "d.dpapi")).LoadOrCreatePassword());
+    }
+
+    [Fact]
+    public void A_damaged_password_file_is_replaced_not_fatal()
+    {
+        var path = Path.Combine(_dir, "c.dpapi");
+        Directory.CreateDirectory(_dir);
+        File.WriteAllBytes(path, [1, 2, 3]);
+        var store = new StreamingCredentialStore(path);
+
+        Assert.Null(store.TryLoadPassword());
+        Assert.NotEmpty(store.LoadOrCreatePassword());
+    }
+
+    [Fact]
+    public void State_round_trips_and_defaults_to_not_managed()
+    {
+        var store = new StreamingStateStore(Path.Combine(_dir, "s.json"));
+        Assert.False(store.Load().Managed);
+
+        store.Update(s => s with { Managed = true, AppUuids = ["A"] });
+
+        var loaded = new StreamingStateStore(Path.Combine(_dir, "s.json")).Load();
+        Assert.True(loaded.Managed);
+        Assert.Equal(["A"], loaded.AppUuids);
+    }
+
+    [Fact]
+    public async Task Ownership_decides_what_the_app_offers()
+    {
+        var paths = new AppPaths(_dir);
+        var missing = new SunshineStatus(false, null, null, null);
+        var present = new SunshineStatus(true, "1", Path.Combine(_dir, "sun"), "Running");
+
+        Assert.Equal(StreamingStatus.NotInstalled, (await new StreamingHost(paths, () => missing).EvaluateAsync()).Status);
+
+        var other = new StreamingHost(paths, () => present);
+        var info = await other.EvaluateAsync();
+        Assert.Equal(StreamingStatus.NotManaged, info.Status);
+        Assert.Equal("Let Lynk manage it", info.ActionText);
+
+        other.MarkManaged();
+        Assert.Equal(StreamingStatus.NeedsSetup, (await other.EvaluateAsync()).Status);
+    }
+
+    [Fact]
+    public async Task Elevated_setup_refuses_when_not_managed_or_not_administrator()
+    {
+        var paths = new AppPaths(_dir);
+        var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, null));
+
+        var code = await host.ElevatedMainAsync();
+
+        // Either not an administrator (normal test run) or not managed: never a configuration attempt.
+        Assert.Contains(code, new[] { (int)ConfigureResult.NotAdministrator, (int)ConfigureResult.NotManaged });
+    }
+}
+
+public class SunshineAppSyncTests
+{
+    private static GameEntry G(string id, string title = "Game") => new(id, title, GameKind.Uri, "steam://rungameid/" + id);
+    private static IReadOnlySet<string> None => new HashSet<string>();
+
+    private static JsonArray Apps(params JsonObject[] apps) => new(apps.Select(a => a.DeepClone()).ToArray());
+
+    [Fact]
+    public void Mapper_emits_a_stable_uuid_and_never_privilege_raising_fields()
+    {
+        var app = SunshineAppMapper.Map(G("1"));
+
+        Assert.Equal(SunshineAppMapper.UuidFor("1"), (string?)app["uuid"]);
+        Assert.NotEqual(SunshineAppMapper.UuidFor("1"), SunshineAppMapper.UuidFor("2"));
+        Assert.Null(app["elevated"]);
+        Assert.Null(app["prep-cmd"]);
+        Assert.True(Guid.TryParse((string?)app["uuid"], out _));
+    }
+
+    [Fact]
+    public void Missing_games_are_added_and_a_matching_list_needs_nothing()
+    {
+        var game = G("1");
+        Assert.Equal(AppSyncAction.Add, SunshineAppSync.NextStep([game], Apps(), None)!.Action);
+
+        var existing = Apps(SunshineAppMapper.Map(game));
+        Assert.Null(SunshineAppSync.NextStep([game], existing, None));
+    }
+
+    [Fact]
+    public void Fields_sunshine_adds_on_its_own_do_not_cause_updates()
+    {
+        var game = G("1");
+        var stored = SunshineAppMapper.Map(game);
+        stored["image-path"] = "";
+        stored["auto-detach"] = true;
+
+        Assert.Null(SunshineAppSync.NextStep([game], Apps(stored), None));
+    }
+
+    [Fact]
+    public void A_changed_title_is_replaced_in_place()
+    {
+        var stored = SunshineAppMapper.Map(G("1", "Old"));
+
+        var step = SunshineAppSync.NextStep([G("1", "New")], Apps(new JsonObject { ["name"] = "Other" }, stored), None)!;
+
+        Assert.Equal((AppSyncAction.Replace, 1), (step.Action, step.Index));
+        Assert.Equal("New", (string?)step.App!["name"]);
+    }
+
+    [Fact]
+    public void An_entry_with_elevation_on_a_lynk_owned_app_is_rewritten()
+    {
+        var game = G("1");
+        var stored = SunshineAppMapper.Map(game);
+        stored["elevated"] = true;
+
+        Assert.Equal(AppSyncAction.Replace, SunshineAppSync.NextStep([game], Apps(stored), None)!.Action);
+    }
+
+    [Fact]
+    public void Removed_games_are_deleted_only_when_lynk_owns_them()
+    {
+        var ours = SunshineAppMapper.Map(G("gone"));
+        var users = new JsonObject { ["name"] = "My Own App", ["uuid"] = Guid.NewGuid().ToString() };
+        var managed = new HashSet<string> { SunshineAppMapper.UuidFor("gone") };
+
+        var step = SunshineAppSync.NextStep([], Apps(users, ours), managed)!;
+
+        Assert.Equal((AppSyncAction.Delete, 1), (step.Action, step.Index));
+        Assert.Null(SunshineAppSync.NextStep([], Apps(users), managed)); // the user's app is untouched
+        Assert.Null(SunshineAppSync.NextStep([], Apps(ours), None));     // never recorded as ours: left alone
+    }
+
+    [Fact]
+    public void Apps_without_a_uuid_are_never_touched()
+    {
+        var desktop = new JsonObject { ["name"] = "Desktop" };
+        Assert.Null(SunshineAppSync.NextStep([], Apps(desktop), None));
+    }
+}
+
+/// <summary>A stand-in for the streaming host's HTTPS API: basic auth, an app list that re-sorts on save, a PIN endpoint.</summary>
+internal sealed class FakeSunshine : IAsyncDisposable
+{
+    private readonly WebApplication _app;
+    public X509Certificate2 Certificate { get; }
+    public List<JsonObject> Apps { get; } = [];
+    public string? LastPin { get; private set; }
+    public int Port { get; }
+
+    public FakeSunshine(string user, string password)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var req = new CertificateRequest("CN=fake-sunshine", key, HashAlgorithmName.SHA256);
+        using var temp = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        Certificate = X509CertificateLoader.LoadPkcs12(temp.Export(X509ContentType.Pfx), null);
+
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(Certificate)));
+        _app = builder.Build();
+
+        var expected = "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{user}:{password}"));
+        _app.Use(async (ctx, next) =>
+        {
+            if (ctx.Request.Headers.Authorization != expected) { ctx.Response.StatusCode = 401; return; }
+            await next();
+        });
+        _app.MapGet("/api/apps", () => Results.Json(new { apps = Apps }));
+        _app.MapPost("/api/apps", async (HttpRequest r) =>
+        {
+            var app = (JsonObject)JsonNode.Parse(await new StreamReader(r.Body).ReadToEndAsync())!;
+            var index = (int)app["index"]!;
+            app.Remove("index");
+            if (index == -1) Apps.Add(app); else Apps[index] = app;
+            Apps.Sort((a, b) => string.CompareOrdinal((string?)a["name"], (string?)b["name"]));
+            return Results.Json(new { status = true });
+        });
+        _app.MapDelete("/api/apps/{index:int}", (int index) => { Apps.RemoveAt(index); return Results.Json(new { status = true }); });
+        _app.MapPost("/api/pin", async (HttpRequest r) =>
+        {
+            LastPin = (string?)JsonNode.Parse(await new StreamReader(r.Body).ReadToEndAsync())!["pin"];
+            return Results.Json(new { status = true });
+        });
+        _app.StartAsync().GetAwaiter().GetResult();
+        Port = new Uri(_app.Urls.First()).Port;
+    }
+
+    public SunshineClient Client(string user, string password, byte[]? pin = null)
+        => new(new Uri($"https://127.0.0.1:{Port}"), user, password, pin ?? Certificate.RawData);
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+        Certificate.Dispose();
+    }
+}
+
+public class SunshineClientTests
+{
+    private static GameEntry G(string id, string title) => new(id, title, GameKind.Uri, "steam://rungameid/" + id);
+
+    [Fact]
+    public async Task Works_with_the_right_account_and_certificate()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        using var client = host.Client("lynk", "pw");
+
+        Assert.True(await client.CheckAsync());
+    }
+
+    [Fact]
+    public async Task Wrong_password_is_not_ok()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        using var client = host.Client("lynk", "nope");
+
+        Assert.False(await client.CheckAsync());
+    }
+
+    [Fact]
+    public async Task A_different_certificate_is_refused_even_with_the_right_password()
+    {
+        await using var real = new FakeSunshine("lynk", "pw");
+        await using var impostor = new FakeSunshine("lynk", "pw");
+        using var client = impostor.Client("lynk", "pw", pin: real.Certificate.RawData);
+
+        Assert.False(await client.CheckAsync());
+    }
+
+    [Fact]
+    public async Task Sync_adds_updates_and_removes_only_lynk_owned_entries_despite_resorting()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Apps.Add(new JsonObject { ["name"] = "Desktop" });
+        host.Apps.Add(new JsonObject { ["name"] = "User App", ["uuid"] = Guid.NewGuid().ToString() });
+        using var client = host.Client("lynk", "pw");
+        GameEntry[] games = [G("1", "Zeta"), G("2", "Alpha"), G("3", "Mid")];
+
+        Assert.True(await client.SyncAppsAsync(games, new HashSet<string>()));
+        Assert.Equal(5, host.Apps.Count);
+        Assert.Equal(["Alpha", "Desktop", "Mid", "User App", "Zeta"], host.Apps.Select(a => (string?)a["name"]));
+
+        // Rename one, remove one: the owned set comes from what was synced before.
+        var owned = SunshineAppSync.DesiredUuids(games);
+        Assert.True(await client.SyncAppsAsync([G("1", "Zulu"), G("2", "Alpha")], owned));
+
+        Assert.Equal(["Alpha", "Desktop", "User App", "Zulu"], host.Apps.Select(a => (string?)a["name"]));
+        Assert.True(await client.SyncAppsAsync([G("1", "Zulu"), G("2", "Alpha")], owned)); // idempotent
+        Assert.Equal(4, host.Apps.Count);
+    }
+
+    [Fact]
+    public async Task Pin_is_sent_to_the_host()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        using var client = host.Client("lynk", "pw");
+
+        Assert.True(await client.SubmitPinAsync("1234", "Bed TV"));
+        Assert.Equal("1234", host.LastPin);
+    }
+
+    [Fact]
+    public async Task An_unreachable_host_makes_sync_fail_instead_of_throwing()
+    {
+        FakeSunshine host = new("lynk", "pw");
+        using var client = host.Client("lynk", "pw");
+        await host.DisposeAsync();
+
+        Assert.False(await client.SyncAppsAsync([G("1", "A")], new HashSet<string>()));
+    }
+
+    [Fact]
+    public void Host_certificate_is_read_from_the_credentials_folder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lynk-pem-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "config", "credentials"));
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var cert = new CertificateRequest("CN=x", key, HashAlgorithmName.SHA256)
+                .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            File.WriteAllText(Path.Combine(dir, "config", "credentials", "cacert.pem"), cert.ExportCertificatePem());
+
+            Assert.Equal(cert.RawData, SunshineClient.LoadHostCertificate(dir));
+            Assert.Null(SunshineClient.LoadHostCertificate(Path.Combine(dir, "other")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}

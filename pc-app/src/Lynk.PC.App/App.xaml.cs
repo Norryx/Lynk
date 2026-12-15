@@ -27,6 +27,8 @@ public partial class App : Application
     private WebApplication? _agent;
     private X509Certificate2? _certificate;
     private PairingService? _pairing;
+    private StreamingHost? _streaming;
+    private SunshineInstaller? _installer;
     private ProtectedDeviceStore? _devices;
     private GameCatalog? _games;
     private LaunchService? _launches;
@@ -40,6 +42,14 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Contains(StreamingHost.ElevatedArgument))
+        {
+            // Elevated copy started by the normal app: do the one administrator step and exit, no window.
+            var code = await new StreamingHost(_paths, () => SunshineDetector.Detect()).ElevatedMainAsync();
+            Shutdown(code);
+            return;
+        }
 
         _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
@@ -87,16 +97,21 @@ public partial class App : Application
                 : string.Join(Environment.NewLine, lan.Select(a => $"{a.Address}:{ApiDefaults.Port}  ({a.InterfaceName})"))
                   + Environment.NewLine + "Identity: " + FormatFingerprint(fingerprint);
 
-            var installer = new SunshineInstaller(Distribution.PinnedSunshine, new HttpFileDownloader(new HttpClient()),
+            _installer = new SunshineInstaller(Distribution.PinnedSunshine, new HttpFileDownloader(new HttpClient()),
                 new ElevatedProcessRunner(), () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<SunshineInstaller>());
+            _streaming = new StreamingHost(_paths, () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<StreamingHost>());
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
                 () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
-                () => InstallSunshineAsync(installer), installer.IsConfigured, TimeProvider.System, _games, PickProgram, () => SunshineDetector.Detect());
+                () => _streaming.EvaluateAsync(), RunStreamingActionAsync, TimeProvider.System, _games, PickProgram);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
-            _games.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
+            _games.Changed += (_, _) =>
+            {
+                Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
+                _ = SyncStreamingAppsAsync();
+            };
             _timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += (_, _) => _viewModel.RefreshPending();
             _timer.Start();
@@ -112,6 +127,7 @@ public partial class App : Application
             _tray.SetStatus(MainViewModel.Describe(_lifecycle.Current.State));
             _window.Show();
             _ = _viewModel.RunChecksCommand.ExecuteAsync(null);
+            _ = SyncStreamingAppsAsync();
 
             await StartAgentAsync();
         }
@@ -163,22 +179,65 @@ public partial class App : Application
         return path;
     }
 
-    private async Task<string> InstallSunshineAsync(SunshineInstaller installer)
+    private async Task SyncStreamingAppsAsync()
     {
-        var consent = MessageBox.Show(
-            "Lynk will download the streaming host (Sunshine), check it, and run its installer. Windows will ask for administrator approval. Continue?",
-            "Install Sunshine", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-        var result = await installer.InstallAsync(consent);
-        _log?.LogInformation("Sunshine install result: {Result}", result);
-        return result switch
+        try
         {
-            InstallResult.Installed => "Sunshine was installed.",
-            InstallResult.ConsentRequired => "Nothing was installed.",
-            InstallResult.NoPinnedRelease => "Automatic install is not available in this build.",
-            InstallResult.AlreadyInstalled => "Sunshine is already installed. Lynk will not change it.",
-            InstallResult.HashMismatch => "The download did not match the expected checksum and was discarded.",
-            InstallResult.DownloadFailed => "The download failed. Check your internet connection and try again.",
-            _ => "The installer did not finish. Try again or install Sunshine manually.",
+            if (_streaming is null || _games is null) return;
+            if ((await _streaming.EvaluateAsync()).Status != StreamingStatus.Ready) return;
+            if (!await _streaming.SyncAppsAsync(_games.Games))
+            {
+                _log?.LogWarning("Could not update the streaming host's game list");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "Updating the streaming host's game list failed");
+        }
+    }
+
+    /// <summary>Whatever the Setup tab's single button means right now: install, take over, or finish setup.</summary>
+    private async Task<string> RunStreamingActionAsync(StreamingStatus status)
+    {
+        if (_streaming is null || _installer is null) return "";
+
+        if (status == StreamingStatus.NotInstalled)
+        {
+            var consent = MessageBox.Show(
+                "Lynk will download the streaming component, check it, and install it. Windows will ask for administrator approval, once for the install and once to finish setup. Continue?",
+                "Set up streaming", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+            var result = await _installer.InstallAsync(consent);
+            _log?.LogInformation("Streaming host install result: {Result}", result);
+            if (result != InstallResult.Installed)
+            {
+                return result switch
+                {
+                    InstallResult.ConsentRequired => "Nothing was installed.",
+                    InstallResult.NoPinnedRelease => "Automatic install is not available in this build.",
+                    InstallResult.HashMismatch => "The download did not match the expected checksum and was discarded.",
+                    InstallResult.DownloadFailed => "The download failed. Check your internet connection and try again.",
+                    _ => "The installer did not finish. Try again.",
+                };
+            }
+            _streaming.MarkManaged();
+        }
+        else if (status == StreamingStatus.NotManaged)
+        {
+            var consent = MessageBox.Show(
+                "A streaming host is already installed on this PC. To manage it, Lynk will set its sign-in account and limit its settings page to this PC. Programs you added to it stay as they are. Continue?",
+                "Let Lynk manage it", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+            if (!consent) return "Nothing was changed.";
+            _streaming.MarkManaged();
+        }
+
+        var outcome = await _streaming.RunElevatedSetupAsync();
+        _log?.LogInformation("Streaming setup outcome: {Outcome}", outcome);
+        if (outcome == ElevatedSetupOutcome.Done) await SyncStreamingAppsAsync();
+        return outcome switch
+        {
+            ElevatedSetupOutcome.Done => "Streaming is set up.",
+            ElevatedSetupOutcome.Cancelled => "Setup was cancelled. Choose Finish setup when you are ready.",
+            _ => "Setup did not finish. Export diagnostics from the About tab if this keeps happening.",
         };
     }
 

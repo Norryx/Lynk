@@ -3,6 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Lynk" Width="640" Height="560" MinWidth="520" MinHeight="460"
         WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -169,23 +172,10 @@
                         <TextBlock Text="{Binding SetupMessage}" TextWrapping="Wrap" Margin="0,4" />
 
                         <TextBlock Text="Streaming host" FontWeight="SemiBold" FontSize="16" Margin="0,16,0,4" />
-                        <TextBlock Text="{Binding SunshineStatusText}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                        <StackPanel>
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SunshineInstalled}" Value="False">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <TextBlock Text="{Binding SunshineInstallHint}" TextWrapping="Wrap" Foreground="#333333" Margin="0,4,0,0" />
-                            <Button Content="Install Sunshine" Command="{Binding InstallSunshineCommand}"
-                                    IsEnabled="{Binding SunshineInstallAvailable}" HorizontalAlignment="Left"
-                                    Padding="16,4" Margin="0,8,0,0" />
-                        </StackPanel>
+                        <TextBlock Text="{Binding StreamingText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                        <Button Content="{Binding StreamingActionText}" Command="{Binding StreamingActionCommand}"
+                                HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,0"
+                                Visibility="{Binding HasStreamingAction, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
