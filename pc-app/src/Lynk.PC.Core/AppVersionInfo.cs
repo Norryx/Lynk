@@ -6,7 +6,7 @@ namespace Lynk.PC.Core;
 public sealed record AppVersionInfo(string Version, string InformationalVersion, string ApiVersion)
 {
     /// <summary>Semver of host-api.openapi.yaml implemented by this build.</summary>
-    public const string CurrentApiVersion = "0.1.2";
+    public const string CurrentApiVersion = "0.2.0";
 
     public static AppVersionInfo From(Assembly assembly)
     {

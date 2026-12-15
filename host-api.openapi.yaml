@@ -1,24 +1,68 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.1.2
+  version: 0.2.0
   description: >
-    Initial local control-plane contract between the Android TV app and the Windows PC companion.
+    Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
 
+
     Versioning: the URL path carries the major version (`/api/v1`) and `info.version` is semver.
-    Additive, backward compatible changes bump the minor/patch number. A breaking change requires a
-    new path prefix (`/api/v2`) and a new major `info.version`. `HostStatus.apiVersion` reports the
-    semver of the contract the host implements.
+    While `info.version` is 0.x, breaking changes bump the minor number and the path stays `/api/v1`.
+    From 1.0.0 a breaking change requires a new path prefix (`/api/v2`). Additive changes bump the
+    patch number (0.x) or minor number (1.x+). `HostStatus.apiVersion` reports the contract semver
+    the host implements.
+
 
     Host state: the host reports only `starting`, `ready`, `streaming` and `error`. The `offline`
     state shown in the apps is computed by the client when the host cannot be reached (and by the PC
     app while its own agent is stopped); a host never reports it over this API.
 
-    Known gaps (tracked for Phase 2): the API currently runs over plain HTTP on loopback only.
-    TLS with a pairing-aware trust model, authenticated pairing, and restricting
-    `/pairing/challenges/{challengeId}/approve` to the local PC user (it must not be callable by
-    other LAN devices) are required before the API is bound to a LAN interface.
+
+    Transport and trust: the API is HTTPS only. The PC has a long-lived self-signed ECDSA P-256
+    certificate whose SHA-256 fingerprint (of the DER encoding, lowercase hex) is the host identity.
+    There is no certificate authority. A client accepts any certificate during pairing, records its
+    fingerprint, and from then on accepts only that fingerprint for that host (pinning). Discovery
+    (DNS-SD `_lynk._tcp`, TXT keys `id` = host id and `api` = major version, nothing else) only helps
+    locate the host; it carries no trust. The host rejects requests from non-private remote
+    addresses (anything other than loopback, RFC 1918, link-local or unique-local).
+
+
+    Pairing (numeric comparison with commit-reveal). All values are lowercase hex unless noted.
+
+    1. TV picks random 16-byte `tvNonce` and 32-byte `claimSecret`, then POSTs `/pairing/challenges`
+    with `deviceName`, `commit` = SHA-256(tvNonce) and `claimSecretHash` = SHA-256(claimSecret).
+    The host answers with `challengeId`, a random 16-byte `pcNonce` and `expiresAt` (about 2 minutes).
+    It shows nothing to the user yet.
+
+    2. TV POSTs `/pairing/challenges/{id}/reveal` with `tvNonce`. The host checks
+    SHA-256(tvNonce) == commit; on mismatch the challenge is destroyed. Only now does the host show
+    the approval request to the PC user. The commit must precede `pcNonce` so an attacker cannot
+    grind nonces until the codes match.
+
+    3. Both sides compute the same 6-digit code themselves; it is never sent over the network:
+    `h = SHA-256( ASCII("lynk-pairing-v1") || 0x00 || certFingerprint(32 bytes) || pcNonce(16 bytes) || tvNonce(16 bytes) )`,
+    `code = (first 4 bytes of h as big-endian unsigned integer) mod 1000000`, zero-padded to 6 digits.
+    The TV uses the fingerprint of the certificate it actually connected to; the host uses its own.
+    A man in the middle with a different certificate therefore produces a different code.
+    Test vector: certFingerprint = 2e880d182d8edef4e90347f346c0e3f0c32629a3210d857bdef20c2326901ff5,
+    pcNonce = 000102030405060708090a0b0c0d0e0f, tvNonce = 101112131415161718191a1b1c1d1e1f
+    gives commit = fc2e2c73072bfa2bda03ff9307472debd3cc8105028a8a9e235e35ba8d2e37f4 and code 955978.
+    claimSecret 202122...3f hashes to 72dbb7336c76780023f83da4c355f2eeea85733b13d3477697917790c1229084.
+
+    4. The PC user compares the codes and approves or rejects in the PC app (an in-process action;
+    there is deliberately no approval endpoint).
+
+    5. The TV polls `/pairing/challenges/{id}/claim` with `claimSecret`. While pending it gets 202;
+    after approval it gets 200 exactly once with a random 256-bit `credential`; after rejection or
+    expiry it gets 410. The host stores only a hash of the credential.
+
+    6. The TV sends `Authorization: Bearer <credential>` on every other call. Unknown or revoked
+    credentials get 401. The PC user can revoke a device at any time.
+
+
+    Limits: challenge creation is rate limited per remote address and the number of pending
+    challenges is capped (429 with `retryable: true`). Each challenge can be claimed once.
 servers:
   - url: https://{host}:{port}/api/v1
     variables:
@@ -34,10 +78,21 @@ components:
       type: http
       scheme: bearer
       bearerFormat: opaque-device-credential
+  responses:
+    Unauthorized:
+      description: Missing, unknown or revoked credential (code `unauthorized`)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    TooManyRequests:
+      description: Rate limit or pending-challenge cap reached (code `rate_limited`, retryable)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
   schemas:
     HostStatus:
       type: object
-      required: [hostId, displayName, state, apiVersion]
+      required: [hostId, displayName, state, apiVersion, activeSessionId]
       properties:
         hostId: { type: string }
         displayName: { type: string }
@@ -56,13 +111,42 @@ components:
         artworkUrl: { type: [string, "null"], format: uri }
         launchable: { type: boolean }
         lastPlayedAt: { type: [string, "null"], format: date-time }
-    PairingChallenge:
+    PairingStartRequest:
       type: object
-      required: [challengeId, code, expiresAt]
+      required: [deviceName, commit, claimSecretHash]
+      properties:
+        deviceName: { type: string, minLength: 1, maxLength: 64 }
+        commit: { type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256 of tvNonce }
+        claimSecretHash: { type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256 of claimSecret }
+    PairingStartResponse:
+      type: object
+      required: [challengeId, pcNonce, expiresAt]
       properties:
         challengeId: { type: string }
-        code: { type: string, minLength: 6, maxLength: 8 }
+        pcNonce: { type: string, pattern: "^[0-9a-f]{32}$" }
         expiresAt: { type: string, format: date-time }
+    PairingRevealRequest:
+      type: object
+      required: [tvNonce]
+      properties:
+        tvNonce: { type: string, pattern: "^[0-9a-f]{32}$" }
+    PairingClaimRequest:
+      type: object
+      required: [claimSecret]
+      properties:
+        claimSecret: { type: string, pattern: "^[0-9a-f]{64}$" }
+    PairingPending:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending] }
+    PairingApproved:
+      type: object
+      required: [status, credential, hostId]
+      properties:
+        status: { type: string, enum: [approved] }
+        credential: { type: string, pattern: "^[0-9a-f]{64}$", description: One-time 256-bit device credential }
+        hostId: { type: string }
     ApiError:
       type: object
       required: [code, message]
@@ -74,7 +158,7 @@ paths:
   /health:
     get:
       security: []
-      summary: Basic host discovery/readiness probe
+      summary: Basic host discovery/readiness probe (unauthenticated, no sensitive data)
       responses:
         "200":
           description: Host companion is reachable
@@ -89,37 +173,118 @@ paths:
   /pairing/challenges:
     post:
       security: []
-      summary: Request a short-lived pairing challenge
+      summary: Start pairing (step 1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairingStartRequest" }
       responses:
         "201":
-          description: Challenge created; PC user must approve it
+          description: Challenge created; nothing is shown to the PC user until the reveal
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PairingChallenge" }
-  /pairing/challenges/{challengeId}/approve:
+              schema: { $ref: "#/components/schemas/PairingStartResponse" }
+        "400":
+          description: Malformed request (code `invalid_request`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /pairing/challenges/{challengeId}/reveal:
     post:
       security: []
-      summary: Approve a challenge locally on the PC
+      summary: Reveal the TV nonce (step 2)
       parameters:
         - in: path
           name: challengeId
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairingRevealRequest" }
       responses:
-        "204": { description: Pairing approved }
-        "404": { description: Challenge not found or expired }
+        "204": { description: Commit verified; the approval request is now shown on the PC }
+        "400":
+          description: Commit mismatch (code `commit_mismatch`); the challenge is destroyed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "404":
+          description: Unknown challenge (code `pairing_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "409":
+          description: Already revealed (code `pairing_already_revealed`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "410":
+          description: Expired (code `pairing_expired`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /pairing/challenges/{challengeId}/claim:
+    post:
+      security: []
+      summary: Poll for the outcome and collect the credential exactly once (step 5)
+      parameters:
+        - in: path
+          name: challengeId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairingClaimRequest" }
+      responses:
+        "200":
+          description: Approved; the credential is returned once and never again
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingApproved" }
+        "202":
+          description: Waiting for the PC user (or for the reveal)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingPending" }
+        "401":
+          description: Wrong claim secret (code `unauthorized`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "404":
+          description: Unknown challenge (code `pairing_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "409":
+          description: Credential already collected (code `pairing_already_claimed`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "410":
+          description: Rejected or expired (code `pairing_rejected` or `pairing_expired`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /host/status:
     get:
-      summary: Read host and Sunshine status
+      summary: Read host and Sunshine status (authenticated)
       responses:
         "200":
           description: Current host status
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HostStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /games:
     get:
-      summary: List configured launchable games
+      summary: List configured launchable games (not implemented before Phase 3)
       responses:
         "200":
           description: Game catalog
@@ -132,9 +297,10 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Game" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /games/{gameId}/launch:
     post:
-      summary: Launch a configured game through Sunshine
+      summary: Launch a configured game through Sunshine (not implemented before Phase 3)
       parameters:
         - in: path
           name: gameId
@@ -142,11 +308,12 @@ paths:
           schema: { type: string }
       responses:
         "202": { description: Launch accepted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Game not found }
         "409": { description: Host is not ready or another session is active }
   /sessions/{sessionId}/stop:
     post:
-      summary: Request graceful session termination
+      summary: Request graceful session termination (not implemented before Phase 4)
       parameters:
         - in: path
           name: sessionId
@@ -154,4 +321,5 @@ paths:
           schema: { type: string }
       responses:
         "202": { description: Stop request accepted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Session not found }

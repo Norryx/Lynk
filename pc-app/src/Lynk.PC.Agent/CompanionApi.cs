@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Lynk.PC.Core;
 using Microsoft.AspNetCore.Builder;
@@ -19,64 +22,153 @@ public sealed record HostStatusDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SunshineReady,
     string? ActiveSessionId);
 
+public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash);
+public sealed record PairingRevealDto(string? TvNonce);
+public sealed record PairingClaimDto(string? ClaimSecret);
+
+/// <summary>Everything the API needs from the host application.</summary>
+public sealed record CompanionApiOptions(
+    HostLifecycleManager Lifecycle,
+    AppSettings Settings,
+    AppVersionInfo Version,
+    X509Certificate2 Certificate,
+    PairingService Pairing,
+    DeviceAuthenticator Authenticator,
+    IPAddress ListenAddress,
+    int Port = ApiDefaults.Port);
+
 /// <summary>
-/// The per-user companion API. Phase 1 serves only <c>GET /api/v1/health</c>, bound to loopback over
-/// plain HTTP. Binding to a LAN interface needs TLS and authenticated pairing first (Phase 2).
+/// The per-user companion API, HTTPS only with the host identity certificate. Requests from
+/// non-private remote addresses are refused. Only /health and the pairing calls are public;
+/// everything else needs a paired device credential.
 /// </summary>
 public static class CompanionApi
 {
     public const string ApiPrefix = "/api/v1";
 
-    /// <summary>Builds a web application hosted inside the caller's process (no Windows Service).</summary>
-    /// <param name="port">Loopback port to listen on; 0 picks a free port.</param>
-    public static WebApplication Build(
-        HostLifecycleManager lifecycle,
-        AppSettings settings,
-        AppVersionInfo version,
-        int port = ApiDefaults.Port,
-        Action<ILoggingBuilder>? configureLogging = null)
+    public static WebApplication Build(CompanionApiOptions o, Action<ILoggingBuilder>? configureLogging = null)
     {
-        ArgumentNullException.ThrowIfNull(lifecycle);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(version);
-
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(k =>
         {
             k.AddServerHeader = false;
-            k.Listen(System.Net.IPAddress.Loopback, port);
+            k.Limits.MaxRequestBodySize = 4096;
+            k.Listen(o.ListenAddress, o.Port, listen => listen.UseHttps(o.Certificate));
         });
         builder.Logging.ClearProviders();
         configureLogging?.Invoke(builder.Logging);
 
         var app = builder.Build();
-        MapEndpoints(app, lifecycle, settings, version);
+        app.Use(async (ctx, next) =>
+        {
+            if (!NetworkFilter.IsAllowed(ctx.Connection.RemoteIpAddress))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            await next();
+        });
+        MapEndpoints(app, o);
         return app;
     }
 
-    internal static void MapEndpoints(IEndpointRouteBuilder routes, HostLifecycleManager lifecycle,
-        AppSettings settings, AppVersionInfo version)
-    {
-        var api = routes.MapGroup(ApiPrefix);
-        api.MapGet("/health", () =>
-        {
-            var snapshot = lifecycle.Current;
-            var apiState = snapshot.State.ToApiName();
-            if (apiState is null)
-            {
-                // Offline is never reported; if the agent is answering while Offline, it is mid-shutdown.
-                return Results.Json(
-                    new { code = "host_unavailable", message = "Host is not running.", retryable = true },
-                    statusCode: StatusCodes.Status503ServiceUnavailable);
-            }
+    internal static IResult Error(int status, string code, string message, bool retryable = false)
+        => Results.Json(new { code, message, retryable }, statusCode: status);
 
-            return Results.Json(new HostStatusDto(
-                settings.HostId,
-                settings.DisplayName,
-                apiState,
-                version.ApiVersion,
-                SunshineReady: null,
-                ActiveSessionId: snapshot.ActiveSessionId));
+    private static void MapEndpoints(IEndpointRouteBuilder routes, CompanionApiOptions o)
+    {
+        HostStatusDto Status()
+        {
+            var s = o.Lifecycle.Current;
+            return new HostStatusDto(o.Settings.HostId, o.Settings.DisplayName, s.State.ToApiName() ?? "error",
+                o.Version.ApiVersion, null, s.ActiveSessionId);
+        }
+
+        var api = routes.MapGroup(ApiPrefix);
+
+        api.MapGet("/health", () =>
+            o.Lifecycle.Current.State.ToApiName() is null
+                ? Error(StatusCodes.Status503ServiceUnavailable, "host_unavailable", "Host is not running.", retryable: true)
+                : Results.Json(Status()));
+
+        var pairing = api.MapGroup("/pairing/challenges");
+
+        pairing.MapPost("", (PairingStartDto body, HttpContext ctx) =>
+        {
+            var remote = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var (started, error) = o.Pairing.Start(body.DeviceName, body.Commit, body.ClaimSecretHash, remote);
+            if (started is null) return Failure(error!.Value);
+            return Results.Json(
+                new { challengeId = started.ChallengeId, pcNonce = started.PcNonceHex, expiresAt = started.ExpiresAt },
+                statusCode: StatusCodes.Status201Created);
         });
+
+        pairing.MapPost("/{id}/reveal", (string id, PairingRevealDto body) =>
+            o.Pairing.Reveal(id, body.TvNonce) switch
+            {
+                PairingOutcome.Ok => Results.NoContent(),
+                PairingOutcome.Failed f => Failure(f.Error),
+                _ => Failure(PairingError.NotFound),
+            });
+
+        pairing.MapPost("/{id}/claim", (string id, PairingClaimDto body) =>
+            o.Pairing.Claim(id, body.ClaimSecret) switch
+            {
+                PairingOutcome.Pending => Results.Json(new { status = "pending" }, statusCode: StatusCodes.Status202Accepted),
+                PairingOutcome.Approved a => Results.Json(new { status = "approved", credential = a.Credential, hostId = o.Settings.HostId }),
+                PairingOutcome.Failed f => Failure(f.Error),
+                _ => Failure(PairingError.NotFound),
+            });
+
+        var authed = api.MapGroup("").AddEndpointFilter(async (ctx, next) =>
+        {
+            var header = ctx.HttpContext.Request.Headers.Authorization.ToString();
+            var token = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..].Trim() : null;
+            return o.Authenticator.Authenticate(token) is null
+                ? Error(StatusCodes.Status401Unauthorized, "unauthorized", "A valid device credential is required.")
+                : await next(ctx);
+        });
+
+        authed.MapGet("/host/status", () => Results.Json(Status()));
+    }
+
+    private static IResult Failure(PairingError error) => error switch
+    {
+        PairingError.InvalidRequest => Error(400, "invalid_request", "The request is malformed."),
+        PairingError.RateLimited => Error(429, "rate_limited", "Too many pairing attempts. Try again shortly.", retryable: true),
+        PairingError.NotFound => Error(404, "pairing_not_found", "Unknown pairing challenge."),
+        PairingError.CommitMismatch => Error(400, "commit_mismatch", "The revealed value does not match the commitment."),
+        PairingError.AlreadyRevealed => Error(409, "pairing_already_revealed", "The challenge was already revealed."),
+        PairingError.Expired => Error(410, "pairing_expired", "The pairing request expired."),
+        PairingError.Rejected => Error(410, "pairing_rejected", "The pairing request was rejected on the PC."),
+        PairingError.WrongSecret => Error(401, "unauthorized", "Wrong claim secret."),
+        PairingError.AlreadyClaimed => Error(409, "pairing_already_claimed", "The credential was already collected."),
+        _ => Error(500, "internal_error", "Unexpected error."),
+    };
+}
+
+/// <summary>Only loopback and private-network peers may talk to the API.</summary>
+public static class NetworkFilter
+{
+    public static bool IsAllowed(IPAddress? address)
+    {
+        if (address is null) return false;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (IPAddress.IsLoopback(address)) return true;
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = address.GetAddressBytes();
+            return b[0] == 10
+                || (b[0] == 172 && b[1] is >= 16 and <= 31)
+                || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254);
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            return address.IsIPv6LinkLocal || (address.GetAddressBytes()[0] & 0xFE) == 0xFC;
+        }
+        return false;
     }
 }

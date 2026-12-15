@@ -14,5 +14,7 @@ public sealed class AppPaths
     public string Root { get; }
     public string LogDirectory => Path.Combine(Root, "logs");
     public string SettingsFile => Path.Combine(Root, "settings.json");
+    public string IdentityCertificateFile => Path.Combine(Root, "identity.pfx.dpapi");
+    public string DevicesFile => Path.Combine(Root, "devices.dpapi");
     public string DiagnosticsDirectory => Path.Combine(Root, "diagnostics");
 }

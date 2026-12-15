@@ -6,82 +6,239 @@ using Lynk.PC.Core;
 
 namespace Lynk.PC.IntegrationTests;
 
-public class CompanionApiTests : IAsyncLifetime
+public class CompanionApiTests
 {
-    private readonly HostLifecycleManager _lifecycle = new();
-    private readonly AppSettings _settings = new() { HostId = "host-1", DisplayName = "Test PC" };
-    private Microsoft.AspNetCore.Builder.WebApplication _app = null!;
-    private HttpClient _http = null!;
-
-    public async Task InitializeAsync()
-    {
-        _app = CompanionApi.Build(_lifecycle, _settings, AppVersionInfo.From(typeof(CompanionApi).Assembly), port: 0);
-        await _app.StartAsync();
-        var address = _app.Urls.First();
-        _http = new HttpClient { BaseAddress = new Uri(address) };
-    }
-
-    public async Task DisposeAsync()
-    {
-        _http.Dispose();
-        await _app.StopAsync();
-        await _app.DisposeAsync();
-    }
+    private static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
 
     [Fact]
-    public async Task Health_reports_host_status_matching_contract_shape()
+    public async Task Health_is_public_and_matches_the_contract_shape()
     {
-        _lifecycle.TryApply(new HostEvent.StartRequested());
-        _lifecycle.TryApply(new HostEvent.BecameReady());
+        await using var f = await ApiFixture.StartAsync();
+        f.Running();
 
-        var response = await _http.GetAsync("/api/v1/health");
+        var response = await f.Http.GetAsync("/api/v1/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var json = await Json(response);
         Assert.Equal("host-1", json.GetProperty("hostId").GetString());
         Assert.Equal("Test PC", json.GetProperty("displayName").GetString());
         Assert.Equal("ready", json.GetProperty("state").GetString());
         Assert.Equal(AppVersionInfo.CurrentApiVersion, json.GetProperty("apiVersion").GetString());
         Assert.Equal(JsonValueKind.Null, json.GetProperty("activeSessionId").ValueKind);
-        // sunshineReady is optional in the contract and unknown in Phase 1, so it must be omitted.
         Assert.False(json.TryGetProperty("sunshineReady", out _));
-    }
-
-    [Fact]
-    public async Task Health_reports_active_session_while_streaming()
-    {
-        _lifecycle.TryApply(new HostEvent.StartRequested());
-        _lifecycle.TryApply(new HostEvent.BecameReady());
-        _lifecycle.TryApply(new HostEvent.SessionStarted("s-42"));
-
-        var json = await _http.GetFromJsonAsync<JsonElement>("/api/v1/health");
-
-        Assert.Equal("streaming", json.GetProperty("state").GetString());
-        Assert.Equal("s-42", json.GetProperty("activeSessionId").GetString());
     }
 
     [Fact]
     public async Task Health_returns_503_with_api_error_when_offline()
     {
-        var response = await _http.GetAsync("/api/v1/health");
+        await using var f = await ApiFixture.StartAsync();
+
+        var response = await f.Http.GetAsync("/api/v1/health");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var json = await Json(response);
         Assert.Equal("host_unavailable", json.GetProperty("code").GetString());
         Assert.True(json.GetProperty("retryable").GetBoolean());
     }
 
     [Fact]
-    public void Listens_on_loopback_only()
+    public async Task Server_speaks_https_with_the_identity_certificate()
     {
-        Assert.All(_app.Urls, u => Assert.True(
-            Uri.TryCreate(u, UriKind.Absolute, out var uri) && (uri.IsLoopback), u));
+        await using var f = await ApiFixture.StartAsync();
+        f.Running();
+        Assert.StartsWith("https://", f.Http.BaseAddress!.ToString());
+
+        await f.Http.GetAsync("/api/v1/health");
+
+        Assert.Equal(f.Fingerprint, f.SeenFingerprint);
     }
 
     [Fact]
-    public async Task Unknown_route_is_404()
+    public async Task Plain_http_is_not_served()
     {
-        var response = await _http.GetAsync("/api/v1/games");
+        await using var f = await ApiFixture.StartAsync();
+        var http = new HttpClient();
+        var uri = new UriBuilder(f.Http.BaseAddress!) { Scheme = "http" }.Uri;
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => http.GetAsync(new Uri(uri, "/api/v1/health")));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-credential")]
+    [InlineData("0000000000000000000000000000000000000000000000000000000000000000")]
+    public async Task Host_status_requires_a_valid_credential(string? token)
+    {
+        await using var f = await ApiFixture.StartAsync();
+        f.Running();
+
+        var response = await f.Http.SendAsync(f.Authed("/api/v1/host/status", token));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("unauthorized", (await Json(response)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Paired_device_can_read_host_status_until_revoked()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        f.Running();
+        var credential = await new ApiFixture.TvSession(f).PairFullyAsync();
+
+        var ok = await f.Http.SendAsync(f.Authed("/api/v1/host/status", credential));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("ready", (await Json(ok)).GetProperty("state").GetString());
+
+        f.Devices.Remove(f.Devices.List().Single().Id);
+
+        var revoked = await f.Http.SendAsync(f.Authed("/api/v1/host/status", credential));
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    [Fact]
+    public async Task Both_sides_compute_the_same_code_and_a_wrong_certificate_would_not()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var tv = new ApiFixture.TvSession(f);
+        (await tv.StartAsync()).EnsureSuccessStatusCode();
+        (await tv.RevealAsync()).EnsureSuccessStatusCode();
+
+        var pending = Assert.Single(f.Pairing.GetPendingApprovals());
+
+        Assert.Equal(pending.Code, tv.TvCode());
+        var otherCert = new byte[32];
+        Assert.NotEqual(pending.Code, PairingCrypto.ComputeCode(otherCert, tv.PcNonce!, tv.TvNonce));
+    }
+
+    [Fact]
+    public async Task Claim_is_pending_until_the_pc_user_approves_then_pays_out_once()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var tv = new ApiFixture.TvSession(f);
+        (await tv.StartAsync()).EnsureSuccessStatusCode();
+        (await tv.RevealAsync()).EnsureSuccessStatusCode();
+
+        var pending = await tv.ClaimAsync();
+        Assert.Equal(HttpStatusCode.Accepted, pending.StatusCode);
+        Assert.Equal("pending", (await Json(pending)).GetProperty("status").GetString());
+
+        f.Pairing.Approve(tv.ChallengeId!);
+        var approved = await tv.ClaimAsync();
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        var json = await Json(approved);
+        Assert.Equal("approved", json.GetProperty("status").GetString());
+        Assert.Equal("host-1", json.GetProperty("hostId").GetString());
+        Assert.Matches("^[0-9a-f]{64}$", json.GetProperty("credential").GetString());
+
+        var again = await tv.ClaimAsync();
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rejected_pairing_returns_410_and_issues_no_credential()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var tv = new ApiFixture.TvSession(f);
+        (await tv.StartAsync()).EnsureSuccessStatusCode();
+        (await tv.RevealAsync()).EnsureSuccessStatusCode();
+        f.Pairing.Reject(tv.ChallengeId!);
+
+        var claim = await tv.ClaimAsync();
+
+        Assert.Equal(HttpStatusCode.Gone, claim.StatusCode);
+        Assert.Equal("pairing_rejected", (await Json(claim)).GetProperty("code").GetString());
+        Assert.Empty(f.Devices.List());
+    }
+
+    [Fact]
+    public async Task Expired_pairing_returns_410_and_issues_no_credential()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var tv = new ApiFixture.TvSession(f);
+        (await tv.StartAsync()).EnsureSuccessStatusCode();
+        (await tv.RevealAsync()).EnsureSuccessStatusCode();
+        f.Pairing.Approve(tv.ChallengeId!);
+        f.Time.Advance(TimeSpan.FromMinutes(3));
+
+        var claim = await tv.ClaimAsync();
+
+        Assert.Equal(HttpStatusCode.Gone, claim.StatusCode);
+        Assert.Empty(f.Devices.List());
+        var status = await f.Http.SendAsync(f.Authed("/api/v1/host/status", null));
+        Assert.Equal(HttpStatusCode.Unauthorized, status.StatusCode);
+    }
+
+    [Fact]
+    public async Task Wrong_commit_is_refused_and_the_challenge_is_destroyed()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var tv = new ApiFixture.TvSession(f);
+        (await tv.StartAsync()).EnsureSuccessStatusCode();
+
+        var reveal = await tv.RevealAsync(new byte[16]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, reveal.StatusCode);
+        Assert.Equal("commit_mismatch", (await Json(reveal)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await tv.ClaimAsync()).StatusCode);
+    }
+
+    [Fact]
+    public async Task Challenge_creation_is_rate_limited_with_429()
+    {
+        await using var f = await ApiFixture.StartAsync(new PairingOptions { MaxStartsPerWindow = 2 });
+
+        Assert.Equal(HttpStatusCode.Created, (await new ApiFixture.TvSession(f).StartAsync()).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await new ApiFixture.TvSession(f).StartAsync()).StatusCode);
+        var third = await new ApiFixture.TvSession(f).StartAsync();
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.True((await Json(third)).GetProperty("retryable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Malformed_start_is_400()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var response = await f.Http.PostAsJsonAsync("/api/v1/pairing/challenges", new { deviceName = "TV", commit = "zz", claimSecretHash = "zz" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Oversized_bodies_are_refused()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var big = new StringContent(new string('x', 10_000), System.Text.Encoding.UTF8, "application/json");
+        var response = await f.Http.PostAsync("/api/v1/pairing/challenges", big);
+        Assert.True((int)response.StatusCode is 400 or 413);
+    }
+
+    [Fact]
+    public async Task Unimplemented_routes_are_404()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var response = await f.Http.GetAsync("/api/v1/games");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("172.16.0.1", true)]
+    [InlineData("172.31.255.1", true)]
+    [InlineData("192.168.100.84", true)]
+    [InlineData("169.254.10.10", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("fd12:3456::1", true)]
+    [InlineData("::ffff:192.168.1.5", true)]
+    [InlineData("172.32.0.1", false)]
+    [InlineData("172.15.0.1", false)]
+    [InlineData("8.8.8.8", false)]
+    [InlineData("2001:4860:4860::8888", false)]
+    [InlineData("::ffff:8.8.8.8", false)]
+    public void Network_filter_allows_only_local_peers(string address, bool allowed)
+        => Assert.Equal(allowed, NetworkFilter.IsAllowed(IPAddress.Parse(address)));
+
+    [Fact]
+    public void Network_filter_refuses_unknown_peers()
+        => Assert.False(NetworkFilter.IsAllowed(null));
 }

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Windows;
 using Lynk.PC.Agent;
 using Lynk.PC.Core;
@@ -6,6 +8,7 @@ using Lynk.PC.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Logging;
 using Serilog;
+using System.Net.Http;
 
 namespace Lynk.PC.App;
 
@@ -22,6 +25,11 @@ public partial class App : Application
     private AppSettings _settings = new();
     private readonly HostLifecycleManager _lifecycle = new();
     private WebApplication? _agent;
+    private X509Certificate2? _certificate;
+    private PairingService? _pairing;
+    private ProtectedDeviceStore? _devices;
+    private DnsSdAdvertiser? _advertiser;
+    private System.Windows.Threading.DispatcherTimer? _timer;
     private MainWindow? _window;
     private MainViewModel? _viewModel;
     private TrayIcon? _tray;
@@ -61,8 +69,30 @@ public partial class App : Application
             _settings = await new JsonSettingsStore(_paths.SettingsFile,
                 _loggerFactory.CreateLogger<JsonSettingsStore>()).LoadAsync();
 
-            var endpoint = $"http://127.0.0.1:{ApiDefaults.Port}{CompanionApi.ApiPrefix}";
-            _viewModel = new MainViewModel(_settings, _version, endpoint, ExportDiagnosticsAsync, StartAgentAsync);
+            _certificate = new IdentityCertificateStore(_paths.IdentityCertificateFile,
+                _loggerFactory.CreateLogger<IdentityCertificateStore>()).LoadOrCreate();
+            var fingerprint = IdentityCertificateStore.Fingerprint(_certificate);
+            _devices = new ProtectedDeviceStore(_paths.DevicesFile, _loggerFactory.CreateLogger<ProtectedDeviceStore>());
+            _pairing = new PairingService(fingerprint, _devices);
+
+            var lan = NetworkInfo.PrivateIPv4Addresses();
+            var details = lan.Count == 0
+                ? "No private network address was found. Connect this PC to your home network."
+                : string.Join(Environment.NewLine, lan.Select(a => $"{a.Address}:{ApiDefaults.Port}  ({a.InterfaceName})"))
+                  + Environment.NewLine + "Identity: " + FormatFingerprint(fingerprint);
+
+            var installer = new SunshineInstaller(Distribution.PinnedSunshine, new HttpFileDownloader(new HttpClient()),
+                new ElevatedProcessRunner(), () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<SunshineInstaller>());
+
+            var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
+                () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
+                () => InstallSunshineAsync(installer), installer.IsConfigured, TimeProvider.System);
+            _viewModel = new MainViewModel(_settings, _version, details, services);
+            _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
+            _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
+            _timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _timer.Tick += (_, _) => _viewModel.RefreshPending();
+            _timer.Start();
             _lifecycle.Changed += (_, snapshot) =>
                 Dispatcher.BeginInvoke(() =>
                 {
@@ -95,10 +125,14 @@ public partial class App : Application
 
         try
         {
-            _agent = CompanionApi.Build(_lifecycle, _settings, _version, ApiDefaults.Port,
+            _agent = CompanionApi.Build(new CompanionApiOptions(_lifecycle, _settings, _version, _certificate!, _pairing!,
+                    new DeviceAuthenticator(_devices!), IPAddress.Any, ApiDefaults.Port),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
+            _advertiser = new DnsSdAdvertiser(_loggerFactory!.CreateLogger<DnsSdAdvertiser>());
+            _advertiser.Start(_settings.DisplayName, ApiDefaults.Port, _settings.HostId, "1",
+                NetworkInfo.PrivateIPv4Addresses().FirstOrDefault()?.Address);
             _lifecycle.TryApply(new HostEvent.BecameReady());
         }
         catch (Exception ex)
@@ -121,6 +155,28 @@ public partial class App : Application
         return path;
     }
 
+    private async Task<string> InstallSunshineAsync(SunshineInstaller installer)
+    {
+        var consent = MessageBox.Show(
+            "Lynk will download the streaming host (Sunshine), check it, and run its installer. Windows will ask for administrator approval. Continue?",
+            "Install Sunshine", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        var result = await installer.InstallAsync(consent);
+        _log?.LogInformation("Sunshine install result: {Result}", result);
+        return result switch
+        {
+            InstallResult.Installed => "Sunshine was installed.",
+            InstallResult.ConsentRequired => "Nothing was installed.",
+            InstallResult.NoPinnedRelease => "Automatic install is not available in this build.",
+            InstallResult.AlreadyInstalled => "Sunshine is already installed. Lynk will not change it.",
+            InstallResult.HashMismatch => "The download did not match the expected checksum and was discarded.",
+            InstallResult.DownloadFailed => "The download failed. Check your internet connection and try again.",
+            _ => "The installer did not finish. Try again or install Sunshine manually.",
+        };
+    }
+
+    private static string FormatFingerprint(byte[] fp)
+        => string.Join(" ", Convert.ToHexStringLower(fp.AsSpan(0, 8)).Chunk(4).Select(c => new string(c)));
+
     private void ShowWindow()
     {
         if (_window is null) return;
@@ -131,6 +187,7 @@ public partial class App : Application
 
     private async Task DisposeAgentAsync()
     {
+        _advertiser?.Stop();
         var agent = _agent;
         _agent = null;
         if (agent is null) return;
@@ -151,6 +208,9 @@ public partial class App : Application
         _exiting = true;
         _lifecycle.TryApply(new HostEvent.Stopped());
         await DisposeAgentAsync();
+        _timer?.Stop();
+        _advertiser?.Dispose();
+        _certificate?.Dispose();
         _tray?.Dispose();
         _window?.Close();
         _log?.LogInformation("Exited");

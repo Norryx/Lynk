@@ -1,0 +1,144 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Lynk.PC.Agent;
+using Lynk.PC.Core;
+using Lynk.PC.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+
+namespace Lynk.PC.IntegrationTests;
+
+internal sealed class FakeTime : TimeProvider
+{
+    private DateTimeOffset _now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow() => _now;
+    public void Advance(TimeSpan by) => _now += by;
+}
+
+internal sealed class MemoryStore : IPairedDeviceStore
+{
+    private readonly List<PairedDevice> _d = [];
+    public IReadOnlyList<PairedDevice> List() => _d.ToList();
+    public void Add(PairedDevice device) => _d.Add(device);
+    public bool Remove(string deviceId) => _d.RemoveAll(x => x.Id == deviceId) > 0;
+    public PairedDevice? FindByCredentialHash(string h) => _d.FirstOrDefault(x => x.CredentialHash == h);
+}
+
+/// <summary>A real Kestrel host on loopback with a real identity certificate, and a TV-side HTTP client.</summary>
+internal sealed class ApiFixture : IAsyncDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "lynk-api-" + Guid.NewGuid().ToString("N"));
+    private readonly WebApplication _app;
+
+    public HostLifecycleManager Lifecycle { get; } = new();
+    public FakeTime Time { get; } = new();
+    public MemoryStore Devices { get; } = new();
+    public PairingService Pairing { get; }
+    public X509Certificate2 Certificate { get; }
+    public byte[] Fingerprint { get; }
+    public HttpClient Http { get; }
+    /// <summary>Fingerprint of the certificate the client actually saw during the TLS handshake.</summary>
+    public byte[]? SeenFingerprint { get; private set; }
+
+    private ApiFixture(PairingOptions? options)
+    {
+        Certificate = new IdentityCertificateStore(Path.Combine(_dir, "id.pfx.dpapi")).LoadOrCreate();
+        Fingerprint = IdentityCertificateStore.Fingerprint(Certificate);
+        Pairing = new PairingService(Fingerprint, Devices, Time, options);
+        _app = CompanionApi.Build(new CompanionApiOptions(
+            Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
+            AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
+            new DeviceAuthenticator(Devices), IPAddress.Loopback, Port: 0));
+
+        var handler = new HttpClientHandler
+        {
+            // Pairing trusts any certificate and records its fingerprint, like the TV does.
+            ServerCertificateCustomValidationCallback = (_, cert, _, _) =>
+            {
+                SeenFingerprint = SHA256.HashData(cert!.RawData);
+                return true;
+            },
+        };
+        Http = new HttpClient(handler);
+    }
+
+    public static async Task<ApiFixture> StartAsync(PairingOptions? options = null)
+    {
+        var f = new ApiFixture(options);
+        await f._app.StartAsync();
+        f.Http.BaseAddress = new Uri(f._app.Urls.First());
+        return f;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Http.Dispose();
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+        Certificate.Dispose();
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    public void Running()
+    {
+        Lifecycle.TryApply(new HostEvent.StartRequested());
+        Lifecycle.TryApply(new HostEvent.BecameReady());
+    }
+
+    /// <summary>Plays the TV side of pairing over HTTPS. Stops before approval unless told otherwise.</summary>
+    public sealed class TvSession(ApiFixture f)
+    {
+        public byte[] TvNonce { get; } = RandomNumberGenerator.GetBytes(16);
+        public byte[] ClaimSecret { get; } = RandomNumberGenerator.GetBytes(32);
+        public string? ChallengeId { get; private set; }
+        public byte[]? PcNonce { get; private set; }
+
+        public async Task<HttpResponseMessage> StartAsync(string name = "Bedroom TV")
+        {
+            var response = await f.Http.PostAsJsonAsync("/api/v1/pairing/challenges", new
+            {
+                deviceName = name,
+                commit = PairingCrypto.Sha256Hex(TvNonce),
+                claimSecretHash = PairingCrypto.Sha256Hex(ClaimSecret),
+            });
+            if (response.StatusCode == HttpStatusCode.Created)
+            {
+                var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+                ChallengeId = json.GetProperty("challengeId").GetString();
+                PcNonce = Convert.FromHexString(json.GetProperty("pcNonce").GetString()!);
+            }
+            return response;
+        }
+
+        public Task<HttpResponseMessage> RevealAsync(byte[]? nonce = null)
+            => f.Http.PostAsJsonAsync($"/api/v1/pairing/challenges/{ChallengeId}/reveal",
+                new { tvNonce = Convert.ToHexStringLower(nonce ?? TvNonce) });
+
+        public Task<HttpResponseMessage> ClaimAsync()
+            => f.Http.PostAsJsonAsync($"/api/v1/pairing/challenges/{ChallengeId}/claim",
+                new { claimSecret = Convert.ToHexStringLower(ClaimSecret) });
+
+        /// <summary>The code as the TV computes it: with the fingerprint it saw on the wire.</summary>
+        public string TvCode() => PairingCrypto.ComputeCode(f.SeenFingerprint!, PcNonce!, TvNonce);
+
+        public async Task<string> PairFullyAsync()
+        {
+            (await StartAsync()).EnsureSuccessStatusCode();
+            (await RevealAsync()).EnsureSuccessStatusCode();
+            Assert.True(f.Pairing.Approve(ChallengeId!));
+            var claim = await ClaimAsync();
+            claim.EnsureSuccessStatusCode();
+            var json = await claim.Content.ReadFromJsonAsync<JsonElement>();
+            return json.GetProperty("credential").GetString()!;
+        }
+    }
+
+    public HttpRequestMessage Authed(string path, string? token)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, path);
+        if (token is not null) req.Headers.Authorization = new("Bearer", token);
+        return req;
+    }
+}
