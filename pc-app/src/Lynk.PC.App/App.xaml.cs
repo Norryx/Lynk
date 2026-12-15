@@ -103,7 +103,10 @@ public partial class App : Application
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
                 () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
-                () => _streaming.EvaluateAsync(), RunStreamingActionAsync, TimeProvider.System, _games, PickProgram);
+                () => _streaming.EvaluateAsync(), RunStreamingActionAsync, TimeProvider.System, _games, PickProgram,
+                () => _streaming.GetLogin(),
+                () => Process.Start(new ProcessStartInfo(StreamingHost.AdminAddress) { UseShellExecute = true }),
+                text => Clipboard.SetText(text));
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());

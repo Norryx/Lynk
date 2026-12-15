@@ -61,6 +61,16 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             "The streaming host needs one-time setup. Windows will ask for administrator approval.", "Finish setup");
     }
 
+    public const string AdminAddress = "https://localhost:47990/";
+
+    /// <summary>The sign-in for the host's own admin page, for the user to see on request. Null until setup has run.</summary>
+    public (string User, string Password)? GetLogin()
+    {
+        if (!_state.Load().Managed || _state.Load().ConfiguredAt is null) return null;
+        var password = _credentials.TryLoadPassword();
+        return password is null ? null : (StreamingCredentialStore.UserName, password);
+    }
+
     /// <summary>Records that Lynk owns the host: it installed it, or the user explicitly handed it over.</summary>
     public void MarkManaged() => _state.Update(s => s.Managed ? s : s with { Managed = true, ManagedSince = DateTimeOffset.UtcNow });
 

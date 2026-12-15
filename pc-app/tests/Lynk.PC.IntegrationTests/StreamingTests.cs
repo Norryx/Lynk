@@ -169,6 +169,23 @@ public sealed class StreamingStoresTests : IDisposable
     }
 
     [Fact]
+    public void Sign_in_is_only_shown_after_setup_has_run_on_a_managed_host()
+    {
+        var paths = new AppPaths(_dir);
+        var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, null));
+        Assert.Null(host.GetLogin());
+
+        host.MarkManaged();
+        new StreamingCredentialStore(paths.StreamingCredentialsFile).LoadOrCreatePassword();
+        Assert.Null(host.GetLogin()); // not configured yet: the password was never applied to the host
+
+        new StreamingStateStore(paths.StreamingStateFile).Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow });
+        var login = host.GetLogin();
+        Assert.Equal("lynk", login!.Value.User);
+        Assert.False(string.IsNullOrEmpty(login.Value.Password));
+    }
+
+    [Fact]
     public async Task Elevated_setup_refuses_when_not_managed_or_not_administrator()
     {
         var paths = new AppPaths(_dir);

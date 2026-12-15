@@ -176,6 +176,18 @@
                         <Button Content="{Binding StreamingActionText}" Command="{Binding StreamingActionCommand}"
                                 HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,0"
                                 Visibility="{Binding HasStreamingAction, Converter={StaticResource BoolToVis}}" />
+                        <StackPanel Margin="0,8,0,0" Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
+                            <TextBlock TextWrapping="Wrap" Foreground="#333333"
+                                       Text="You can open the streaming host's own settings page to check it. Your browser will warn that the certificate is not trusted, because the host made it itself; that is expected on this PC." />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Open admin page" Command="{Binding OpenStreamingAdminPageCommand}" Padding="16,4" Margin="0,0,8,0" />
+                                <Button Content="Show or hide sign-in" Command="{Binding ToggleLoginCommand}" Padding="16,4" Margin="0,0,8,0" />
+                                <Button Content="Copy password" Command="{Binding CopyPasswordCommand}" Padding="16,4" />
+                            </StackPanel>
+                            <TextBox Text="{Binding LoginText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                     Margin="0,8,0,0" AutomationProperties.Name="Streaming host sign-in"
+                                     Visibility="{Binding LoginVisible, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

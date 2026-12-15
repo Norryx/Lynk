@@ -23,7 +23,10 @@ public sealed record MainViewModelServices(
     Func<StreamingStatus, Task<string>> RunStreamingAction,
     TimeProvider Time,
     GameCatalog Games,
-    Func<string?> PickProgram);
+    Func<string?> PickProgram,
+    Func<(string User, string Password)?> GetStreamingLogin,
+    Action OpenStreamingAdmin,
+    Action<string> CopyText);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -58,6 +61,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _streamingText = "Checking the streaming host.";
     [ObservableProperty] private string _streamingActionText = "";
     [ObservableProperty] private bool _hasStreamingAction;
+    [ObservableProperty] private bool _hasStreamingAdmin;
+    [ObservableProperty] private bool _loginVisible;
+    [ObservableProperty] private string _loginText = "";
     [ObservableProperty] private string _newGameTitle = "";
     [ObservableProperty] private string _newGameLink = "";
     [ObservableProperty] private string _gameMessage = "";
@@ -122,6 +128,28 @@ public sealed partial class MainViewModel : ObservableObject
         StreamingText = info.Message;
         StreamingActionText = info.ActionText ?? "";
         HasStreamingAction = info.ActionText is not null;
+        HasStreamingAdmin = info.Status == StreamingStatus.Ready;
+        if (!HasStreamingAdmin) { LoginVisible = false; LoginText = ""; }
+    }
+
+    [RelayCommand]
+    private void OpenStreamingAdminPage() => _s.OpenStreamingAdmin();
+
+    /// <summary>Shows or hides the admin sign-in. The password is only read when the user asks for it.</summary>
+    [RelayCommand]
+    private void ToggleLogin()
+    {
+        if (LoginVisible) { LoginVisible = false; LoginText = ""; return; }
+        var login = _s.GetStreamingLogin();
+        LoginText = login is null ? "The sign-in is not available yet." : $"User name: {login.Value.User}    Password: {login.Value.Password}";
+        LoginVisible = true;
+    }
+
+    [RelayCommand]
+    private void CopyPassword()
+    {
+        var login = _s.GetStreamingLogin();
+        if (login is not null) { _s.CopyText(login.Value.Password); SetupMessage = "Password copied."; }
     }
 
     public void RefreshGames()
