@@ -34,6 +34,8 @@ public sealed record CompanionApiOptions(
     X509Certificate2 Certificate,
     PairingService Pairing,
     DeviceAuthenticator Authenticator,
+    GameCatalog Games,
+    LaunchService Launches,
     IPAddress ListenAddress,
     int Port = ApiDefaults.Port);
 
@@ -130,7 +132,45 @@ public static class CompanionApi
         });
 
         authed.MapGet("/host/status", () => Results.Json(Status()));
+
+        // The TV sees ids, titles and flags only; never the path or link behind a game.
+        authed.MapGet("/games", () => Results.Json(new
+        {
+            items = o.Games.Games.Select(g => new
+            {
+                id = g.Id,
+                title = g.Title,
+                launchable = o.Games.IsLaunchable(g),
+                lastPlayedAt = g.LastPlayedAt,
+            }),
+        }));
+
+        // No request body is read: the program to start comes from the PC catalog, never from the caller.
+        authed.MapPost("/games/{gameId}/launch", (string gameId) =>
+        {
+            var (status, rejection) = o.Launches.Start(gameId);
+            return rejection switch
+            {
+                LaunchRejection.None => Results.Json(LaunchBody(status!), statusCode: StatusCodes.Status202Accepted),
+                LaunchRejection.GameNotFound => Error(404, "game_not_found", "That game is not on the PC any more."),
+                LaunchRejection.Busy => Error(409, "host_busy", "A game is already starting or streaming.", retryable: true),
+                _ => Error(409, "host_not_ready", "The PC is not ready yet.", retryable: true),
+            };
+        });
+
+        authed.MapGet("/launches/{launchId}", (string launchId) =>
+            o.Launches.Get(launchId) is { } s
+                ? Results.Json(LaunchBody(s))
+                : Error(404, "launch_not_found", "Unknown launch."));
     }
+
+    private static object LaunchBody(LaunchStatus s) => new
+    {
+        launchId = s.LaunchId,
+        gameId = s.GameId,
+        state = LaunchStatus.StateName(s.State),
+        errorCode = s.ErrorCode,
+    };
 
     private static IResult Failure(PairingError error) => error switch
     {

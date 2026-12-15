@@ -10,7 +10,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.ui.home.HomeScreen
+import com.lynk.tv.ui.library.LaunchScreen
+import com.lynk.tv.ui.library.LibraryScreen
 import com.lynk.tv.ui.home.stateLabel
 import com.lynk.tv.ui.pairing.DiscoverScreen
 import com.lynk.tv.ui.pairing.ManualScreen
@@ -46,6 +49,8 @@ class MainActivity : ComponentActivity() {
                 val discover by viewModel.discover.collectAsStateWithLifecycle()
                 val manual by viewModel.manual.collectAsStateWithLifecycle()
                 val pairing by viewModel.pairing.collectAsStateWithLifecycle()
+                val library by viewModel.library.collectAsStateWithLifecycle()
+                val launch by viewModel.launch.collectAsStateWithLifecycle()
 
                 BackHandler(enabled = screen != Screen.Home) { viewModel.back() }
 
@@ -56,6 +61,7 @@ class MainActivity : ComponentActivity() {
                         notice = notice,
                         exportState = export,
                         versionName = BuildConfig.VERSION_NAME + " (" + BuildConfig.GIT_SHA + ")",
+                        onOpenGames = viewModel::openLibrary,
                         onOpenPc = viewModel::openPc,
                         onExportDiagnostics = viewModel::exportDiagnostics,
                     )
@@ -73,6 +79,12 @@ class MainActivity : ComponentActivity() {
                         onTryAgain = viewModel::retryPairing,
                         onDone = viewModel::finishPairing,
                     )
+                    Screen.Library ->
+                        if (launch is LaunchUi.Idle) {
+                            LibraryScreen(library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back)
+                        } else {
+                            LaunchScreen(launch, onCancel = viewModel::backToLibrary, onRetry = viewModel::retryLaunch, onBackToLibrary = viewModel::backToLibrary)
+                        }
                     Screen.Paired -> paired?.let {
                         PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)
                     }

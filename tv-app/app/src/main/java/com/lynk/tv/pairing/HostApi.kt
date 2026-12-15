@@ -28,6 +28,25 @@ data class HostStatusDto(
 )
 
 @Serializable
+data class GameDto(
+    val id: String,
+    val title: String,
+    val launchable: Boolean = true,
+    val lastPlayedAt: String? = null,
+)
+
+@Serializable
+data class GamesDto(val items: List<GameDto> = emptyList())
+
+@Serializable
+data class LaunchDto(
+    val launchId: String,
+    val gameId: String,
+    val state: String,
+    val errorCode: String? = null,
+)
+
+@Serializable
 data class StartResponse(val challengeId: String, val pcNonce: String, val expiresAt: String)
 
 data class Approved(val credential: String, val hostId: String)
@@ -55,22 +74,33 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mediaType = "application/json".toMediaType()
 
-    suspend fun health(): ApiResult<HostStatusDto> = get("health", null)
+    suspend fun health(): ApiResult<HostStatusDto> = get(listOf("health"), null) { json.decodeFromString<HostStatusDto>(it) }
 
-    suspend fun hostStatus(credential: String): ApiResult<HostStatusDto> = get("host/status", credential)
+    suspend fun hostStatus(credential: String): ApiResult<HostStatusDto> =
+        get(listOf("host", "status"), credential) { json.decodeFromString<HostStatusDto>(it) }
+
+    suspend fun games(credential: String): ApiResult<List<GameDto>> =
+        get(listOf("games"), credential) { json.decodeFromString<GamesDto>(it).items }
+
+    /** Starts a game by id. There is deliberately no body: the PC decides what runs. */
+    suspend fun launch(credential: String, gameId: String): ApiResult<LaunchDto> =
+        post(listOf("games", gameId, "launch"), null, credential) { json.decodeFromString<LaunchDto>(it) }
+
+    suspend fun launchStatus(credential: String, launchId: String): ApiResult<LaunchDto> =
+        get(listOf("launches", launchId), credential) { json.decodeFromString<LaunchDto>(it) }
 
     suspend fun startPairing(deviceName: String, commit: String, claimSecretHash: String): ApiResult<StartResponse> =
-        post("pairing/challenges", buildJsonObject {
+        post(listOf("pairing", "challenges"), buildJsonObject {
             put("deviceName", deviceName)
             put("commit", commit)
             put("claimSecretHash", claimSecretHash)
         }) { json.decodeFromString<StartResponse>(it) }
 
     suspend fun reveal(challengeId: String, tvNonce: String): ApiResult<Unit> =
-        post("pairing/challenges/$challengeId/reveal", buildJsonObject { put("tvNonce", tvNonce) }) { }
+        post(listOf("pairing", "challenges", challengeId, "reveal"), buildJsonObject { put("tvNonce", tvNonce) }) { }
 
     suspend fun claim(challengeId: String, claimSecret: String): ApiResult<ClaimResult> =
-        post("pairing/challenges/$challengeId/claim", buildJsonObject { put("claimSecret", claimSecret) }) { body ->
+        post(listOf("pairing", "challenges", challengeId, "claim"), buildJsonObject { put("claimSecret", claimSecret) }) { body ->
             val obj = json.parseToJsonElement(body) as JsonObject
             if (obj.str("status") == "approved") {
                 ClaimResult.Approved(obj.str("credential").orEmpty(), obj.str("hostId").orEmpty())
@@ -79,17 +109,20 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
             }
         }
 
-    private suspend fun get(path: String, credential: String?): ApiResult<HostStatusDto> =
+    private suspend fun <T> get(path: List<String>, credential: String?, parse: (String) -> T): ApiResult<T> =
         execute(
-            Request.Builder().url(base.newBuilder().addPathSegments("api/v1/$path").build()).apply {
+            Request.Builder().url(urlOf(path)).apply {
                 if (credential != null) header("Authorization", "Bearer $credential")
             }.build(),
-        ) { json.decodeFromString<HostStatusDto>(it) }
+            parse,
+        )
 
-    private suspend fun <T> post(path: String, body: JsonObject, parse: (String) -> T): ApiResult<T> =
+    private suspend fun <T> post(path: List<String>, body: JsonObject?, credential: String? = null, parse: (String) -> T): ApiResult<T> =
         execute(
-            Request.Builder().url(base.newBuilder().addPathSegments("api/v1/$path").build())
-                .post(body.toString().toRequestBody(mediaType)).build(),
+            Request.Builder().url(urlOf(path))
+                .post((body?.toString() ?: "").toRequestBody(mediaType)).apply {
+                    if (credential != null) header("Authorization", "Bearer $credential")
+                }.build(),
             parse,
         )
 
@@ -114,6 +147,10 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
                 ApiResult.Http(502, "bad_response", false)
             }
         }
+
+    /** Each segment is encoded on its own, so an id containing a slash cannot change the route. */
+    private fun urlOf(segments: List<String>): HttpUrl =
+        base.newBuilder().addPathSegments("api/v1").apply { segments.forEach { addPathSegment(it) } }.build()
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 

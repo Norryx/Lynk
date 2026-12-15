@@ -215,7 +215,7 @@ public class CompanionApiTests
     public async Task Unimplemented_routes_are_404()
     {
         await using var f = await ApiFixture.StartAsync();
-        var response = await f.Http.GetAsync("/api/v1/games");
+        var response = await f.Http.GetAsync("/api/v1/sessions/abc/stop");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 

@@ -97,6 +97,57 @@
                 </ScrollViewer>
             </TabItem>
 
+            <TabItem Header="Games">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <TextBlock Text="Games on the TV" FontWeight="SemiBold" FontSize="16" />
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,8" Foreground="#333333"
+                                   Text="Games you add here appear in the TV library. The TV can only start games from this list." />
+                        <ItemsControl ItemsSource="{Binding Games}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Button DockPanel.Dock="Right" Content="Remove" Padding="12,2" MinWidth="80"
+                                                Command="{Binding DataContext.RemoveGameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Kind}" Foreground="#555555" />
+                                            <TextBlock Text="{Binding Detail}" Foreground="#555555" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="No games yet. Add a program or a launcher link below." Foreground="#555555">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasNoGames}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <TextBlock Text="Add a game" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
+                        <TextBlock Text="Name" Margin="0,4,0,2" />
+                        <TextBox Text="{Binding NewGameTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="64"
+                                 AutomationProperties.Name="Game name" />
+                        <Button Content="Choose a program..." Command="{Binding AddProgramCommand}" HorizontalAlignment="Left"
+                                Padding="16,4" Margin="0,8,0,0" />
+                        <TextBlock Text="Or a launcher link, for example steam://rungameid/..." Margin="0,12,0,2" />
+                        <TextBox Text="{Binding NewGameLink, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="Launcher link" />
+                        <Button Content="Add link" Command="{Binding AddLinkCommand}" HorizontalAlignment="Left"
+                                Padding="16,4" Margin="0,8,0,0" />
+                        <TextBlock Text="{Binding GameMessage}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <TabItem Header="Setup">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12">

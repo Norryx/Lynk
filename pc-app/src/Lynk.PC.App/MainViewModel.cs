@@ -10,6 +10,7 @@ namespace Lynk.PC.App;
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
 public sealed record DeviceItem(string Id, string Name, string PairedAt);
 public sealed record CheckItem(string Title, string Status, string Detail);
+public sealed record GameItem(string Id, string Title, string Kind, string Detail);
 
 /// <summary>Actions the window needs from the host application, kept as delegates so the view model stays testable.</summary>
 public sealed record MainViewModelServices(
@@ -20,7 +21,9 @@ public sealed record MainViewModelServices(
     Func<Task<IReadOnlyList<CompatibilityCheck>>> RunChecks,
     Func<Task<string>> InstallSunshine,
     bool SunshineInstallAvailable,
-    TimeProvider Time);
+    TimeProvider Time,
+    GameCatalog Games,
+    Func<string?> PickProgram);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -36,6 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
         Apply(HostStatusSnapshot.Initial);
         RefreshPending();
         RefreshDevices();
+        RefreshGames();
     }
 
     public string DisplayName { get; }
@@ -49,11 +53,16 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<PendingItem> Pending { get; } = [];
     public ObservableCollection<DeviceItem> Devices { get; } = [];
     public ObservableCollection<CheckItem> Checks { get; } = [];
+    public ObservableCollection<GameItem> Games { get; } = [];
 
     [ObservableProperty] private string _statusText = "";
     [ObservableProperty] private string _statusDetail = "";
     [ObservableProperty] private string _lastExportMessage = "";
     [ObservableProperty] private string _setupMessage = "";
+    [ObservableProperty] private string _newGameTitle = "";
+    [ObservableProperty] private string _newGameLink = "";
+    [ObservableProperty] private string _gameMessage = "";
+    [ObservableProperty] private bool _hasNoGames = true;
     [ObservableProperty] private bool _hasPending;
     [ObservableProperty] private bool _hasNoDevices = true;
     [ObservableProperty]
@@ -105,6 +114,74 @@ public sealed partial class MainViewModel : ObservableObject
             Devices.Add(new DeviceItem(d.Id, d.Name, d.PairedAt.LocalDateTime.ToString("g")));
         }
         HasNoDevices = Devices.Count == 0;
+    }
+
+    public void RefreshGames()
+    {
+        Games.Clear();
+        foreach (var g in _s.Games.Games)
+        {
+            Games.Add(new GameItem(g.Id, g.Title,
+                g.Kind == GameKind.Executable ? "Program" : "Launcher link",
+                _s.Games.IsLaunchable(g) ? g.Target : g.Target + " (file not found)"));
+        }
+        HasNoGames = Games.Count == 0;
+    }
+
+    public static string DescribeGameError(GameValidationError error) => error switch
+    {
+        GameValidationError.InvalidTitle => "Enter a name of up to 64 characters.",
+        GameValidationError.PathNotAbsolute => "Choose a program on this PC. Network locations are not allowed.",
+        GameValidationError.NotAnExecutable => "Only .exe programs and .lnk shortcuts can be added.",
+        GameValidationError.FileNotFound => "That file does not exist.",
+        GameValidationError.InvalidUri => "That is not a valid launcher link.",
+        GameValidationError.SchemeNotAllowed => "Only Steam, Epic, GOG, Ubisoft, EA and Battle.net links can be added.",
+        GameValidationError.Duplicate => "That game is already in the list.",
+        _ => "",
+    };
+
+    [RelayCommand]
+    private async Task AddProgramAsync()
+    {
+        var path = _s.PickProgram();
+        if (path is null) return;
+        var title = string.IsNullOrWhiteSpace(NewGameTitle) ? Path.GetFileNameWithoutExtension(path) : NewGameTitle;
+        await AddGameAsync(title, GameKind.Executable, path);
+    }
+
+    [RelayCommand]
+    private Task AddLinkAsync() => AddGameAsync(NewGameTitle, GameKind.Uri, NewGameLink);
+
+    private async Task AddGameAsync(string title, GameKind kind, string target)
+    {
+        try
+        {
+            var (game, error) = await _s.Games.AddAsync(title, kind, target);
+            GameMessage = game is null ? DescribeGameError(error) : $"Added {game.Title}.";
+            if (game is not null)
+            {
+                NewGameTitle = "";
+                NewGameLink = "";
+            }
+        }
+        catch (IOException ex)
+        {
+            GameMessage = $"Could not save the game list: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveGameAsync(GameItem item)
+    {
+        try
+        {
+            await _s.Games.RemoveAsync(item.Id);
+            GameMessage = $"Removed {item.Title}.";
+        }
+        catch (IOException ex)
+        {
+            GameMessage = $"Could not save the game list: {ex.Message}";
+        }
     }
 
     [RelayCommand]

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.2.0
+  version: 0.3.0
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -17,6 +17,15 @@ info:
     Host state: the host reports only `starting`, `ready`, `streaming` and `error`. The `offline`
     state shown in the apps is computed by the client when the host cannot be reached (and by the PC
     app while its own agent is stopped); a host never reports it over this API.
+
+
+    Games and launching (0.3.0): the PC owns the game list. The TV sees only an opaque `id`, a title and
+    flags, never a path or link. A launch request names a game by `id` in the URL and has no body; the
+    PC ignores any body, so the TV can never choose what runs. "running" means the PC started the
+    program or handed the launcher link to Windows (a program is alive after a short grace period or
+    exited with code 0). It does not mean a game window is visible. The host state is not changed by
+    a launch (`HostStatus.state` keeps its four values so older clients keep working); launch progress
+    is read from `GET /launches/{launchId}`.
 
 
     Transport and trust: the API is HTTPS only. The PC has a long-lived self-signed ECDSA P-256
@@ -106,11 +115,23 @@ components:
       type: object
       required: [id, title, launchable]
       properties:
-        id: { type: string }
+        id: { type: string, description: Opaque id assigned by the PC }
         title: { type: string }
-        artworkUrl: { type: [string, "null"], format: uri }
-        launchable: { type: boolean }
+        artworkUrl: { type: [string, "null"], format: uri, description: Reserved; not sent in 0.3.0 }
+        launchable: { type: boolean, description: False when the program behind the entry no longer exists on the PC }
         lastPlayedAt: { type: [string, "null"], format: date-time }
+    LaunchStatus:
+      type: object
+      required: [launchId, gameId, state, errorCode]
+      properties:
+        launchId: { type: string }
+        gameId: { type: string }
+        state:
+          type: string
+          enum: [launching, running, failed]
+        errorCode:
+          type: [string, "null"]
+          description: Set when state is failed. One of `launch_failed`, `launch_timeout`, `game_unavailable`.
     PairingStartRequest:
       type: object
       required: [deviceName, commit, claimSecretHash]
@@ -284,7 +305,8 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /games:
     get:
-      summary: List configured launchable games (not implemented before Phase 3)
+      summary: List the games configured on the PC
+      description: An empty list is a normal answer (nothing added on the PC yet).
       responses:
         "200":
           description: Game catalog
@@ -300,17 +322,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /games/{gameId}/launch:
     post:
-      summary: Launch a configured game through Sunshine (not implemented before Phase 3)
+      summary: Start a configured game on the PC
+      description: >
+        No request body is read. Returns at once; poll `GET /launches/{launchId}`. Only one launch can
+        be in flight; the PC refuses with `host_busy` while one is starting or the host is streaming.
       parameters:
         - in: path
           name: gameId
           required: true
           schema: { type: string }
       responses:
-        "202": { description: Launch accepted }
+        "202":
+          description: Launch accepted, state `launching`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LaunchStatus" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { description: Game not found }
-        "409": { description: Host is not ready or another session is active }
+        "404":
+          description: Game not found (code `game_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "409":
+          description: Code `host_busy` (a launch is in flight or the host is streaming, retryable) or `host_not_ready` (retryable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /launches/{launchId}:
+    get:
+      summary: Read the state of a launch
+      parameters:
+        - in: path
+          name: launchId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Current launch state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LaunchStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Unknown launch (code `launch_not_found`); the PC keeps only the 20 most recent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /sessions/{sessionId}/stop:
     post:
       summary: Request graceful session termination (not implemented before Phase 4)

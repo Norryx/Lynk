@@ -29,7 +29,7 @@ android {
 
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         // Semver of host-api.openapi.yaml this build was written against.
-        buildConfigField("String", "API_VERSION", "\"0.2.0\"")
+        buildConfigField("String", "API_VERSION", "\"0.3.0\"")
     }
 
     buildFeatures {
@@ -54,6 +54,9 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Robolectric installs Conscrypt as a JVM-wide security provider, which breaks the plain
+                // JDK TLS used by the pairing tests when both run in one JVM. One JVM per test class.
+                it.forkEvery = 1
                 it.testLogging {
                     events("failed")
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

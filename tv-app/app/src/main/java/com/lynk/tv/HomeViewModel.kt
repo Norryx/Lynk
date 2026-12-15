@@ -9,7 +9,12 @@ import com.lynk.tv.host.HostEvent
 import com.lynk.tv.host.HostLifecycle
 import com.lynk.tv.host.HostSnapshot
 import com.lynk.tv.logging.AppLog
+import com.lynk.tv.library.GameLibrary
+import com.lynk.tv.library.LaunchUi
+import com.lynk.tv.library.LibraryResult
 import com.lynk.tv.pairing.ApiResult
+import com.lynk.tv.pairing.GameDto
+import com.lynk.tv.ui.library.LibraryProblemKind
 import com.lynk.tv.pairing.HostApi
 import com.lynk.tv.pairing.HostTls
 import com.lynk.tv.pairing.PairedHost
@@ -40,6 +45,13 @@ sealed interface Screen {
     data object Manual : Screen
     data class Pairing(val target: HostTarget) : Screen
     data object Paired : Screen
+    data object Library : Screen
+}
+
+sealed interface LibraryUi {
+    data object Loading : LibraryUi
+    data class Loaded(val games: List<GameDto>) : LibraryUi
+    data class Problem(val kind: LibraryProblemKind) : LibraryUi
 }
 
 data class DiscoverUi(val hosts: List<DiscoveredHost> = emptyList(), val searching: Boolean = true)
@@ -77,6 +89,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = _notice.asStateFlow()
 
+    private val _library = MutableStateFlow<LibraryUi>(LibraryUi.Loading)
+    val library: StateFlow<LibraryUi> = _library.asStateFlow()
+
+    private val _launch = MutableStateFlow<LaunchUi>(LaunchUi.Idle)
+    val launch: StateFlow<LaunchUi> = _launch.asStateFlow()
+
+    private var lastLaunched: GameDto? = null
+    private var launchJob: Job? = null
+    private var libraryJob: Job? = null
     private var discoveryJob: Job? = null
     private var pairingJob: Job? = null
     private var cachedApi: Pair<PairedHost, HostApi>? = null
@@ -115,15 +136,88 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             Screen.Home -> Unit
             is Screen.Pairing -> { pairingJob?.cancel(); _pairing.value = null; openDiscover() }
             Screen.Manual -> openDiscover()
+            Screen.Library -> if (_launch.value is LaunchUi.Idle) goHome() else backToLibrary()
             Screen.Discover, Screen.Paired -> goHome()
         }
     }
 
     private fun goHome() {
+        launchJob?.cancel()
+        libraryJob?.cancel()
+        _launch.value = LaunchUi.Idle
         stopDiscovery()
         pairingJob?.cancel()
         _pairing.value = null
         _screen.value = Screen.Home
+    }
+
+    // ---- game library ----
+
+    fun openLibrary() {
+        _notice.value = null
+        if (_paired.value == null) {
+            openDiscover()
+            return
+        }
+        _screen.value = Screen.Library
+        loadLibrary()
+    }
+
+    fun loadLibrary() {
+        libraryJob?.cancel()
+        _library.value = LibraryUi.Loading
+        libraryJob = viewModelScope.launch {
+            val library = currentLibrary() ?: return@launch
+            when (val r = library.load()) {
+                is LibraryResult.Loaded -> _library.value = LibraryUi.Loaded(r.games)
+                LibraryResult.Unauthorized -> onUnpaired()
+                LibraryResult.Unreachable -> _library.value = LibraryUi.Problem(LibraryProblemKind.Unreachable)
+                LibraryResult.IdentityChanged -> _library.value = LibraryUi.Problem(LibraryProblemKind.IdentityChanged)
+                LibraryResult.Failed -> _library.value = LibraryUi.Problem(LibraryProblemKind.Failed)
+            }
+        }
+    }
+
+    private suspend fun currentLibrary(): GameLibrary? {
+        val (host, credential) = container.pairedHost.load() ?: run { onUnpaired(); return null }
+        val api = HostApi(HostTls.client(PinTrustManager(host.fingerprint)), HostApi.baseUrl(host.address, host.port))
+        return GameLibrary(api, credential)
+    }
+
+    fun launchGame(game: GameDto) {
+        if (_launch.value is LaunchUi.Starting) return
+        lastLaunched = game
+        launchJob?.cancel()
+        launchJob = viewModelScope.launch {
+            val library = currentLibrary() ?: return@launch
+            library.launch(game).collect { state ->
+                if (state is LaunchUi.Unauthorized) onUnpaired() else _launch.value = state
+            }
+        }
+    }
+
+    fun retryLaunch() {
+        lastLaunched?.let(::launchGame)
+    }
+
+    fun backToLibrary() {
+        launchJob?.cancel()
+        _launch.value = LaunchUi.Idle
+        loadLibrary()
+    }
+
+    /** The PC rejected our credential (revoked or reset): forget it and send the user to connect again. */
+    private suspend fun onUnpaired() {
+        AppLog.w("pairing", "Host no longer recognises this TV")
+        container.pairedHost.clear()
+        _paired.value = null
+        cachedApi = null
+        launchJob?.cancel()
+        libraryJob?.cancel()
+        _launch.value = LaunchUi.Idle
+        _notice.value = Notice.Unpaired
+        onHostEvent(HostEvent.Unreachable)
+        goHome()
     }
 
     // ---- discovery and manual entry ----
@@ -238,12 +332,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             is ApiResult.Ok -> onHostEvent(HostEvent.Reported(r.value.state, r.value.activeSessionId))
             is ApiResult.Http ->
                 if (r.status == 401) {
-                    AppLog.w("pairing", "Host no longer recognises this TV")
-                    container.pairedHost.clear()
-                    _paired.value = null
-                    cachedApi = null
-                    _notice.value = Notice.Unpaired
-                    onHostEvent(HostEvent.Unreachable)
+                    if (_screen.value != Screen.Home) _screen.value = Screen.Home
+                    onUnpaired()
                 } else {
                     onHostEvent(HostEvent.Failed("host_http_${r.status}"))
                 }

@@ -28,6 +28,8 @@ public partial class App : Application
     private X509Certificate2? _certificate;
     private PairingService? _pairing;
     private ProtectedDeviceStore? _devices;
+    private GameCatalog? _games;
+    private LaunchService? _launches;
     private DnsSdAdvertiser? _advertiser;
     private System.Windows.Threading.DispatcherTimer? _timer;
     private MainWindow? _window;
@@ -74,6 +76,10 @@ public partial class App : Application
             var fingerprint = IdentityCertificateStore.Fingerprint(_certificate);
             _devices = new ProtectedDeviceStore(_paths.DevicesFile, _loggerFactory.CreateLogger<ProtectedDeviceStore>());
             _pairing = new PairingService(fingerprint, _devices);
+            _games = new GameCatalog(new JsonGameStore(_paths.GamesFile, _loggerFactory.CreateLogger<JsonGameStore>()));
+            await _games.LoadAsync();
+            _launches = new LaunchService(_games,
+                new ShellGameLauncher(logger: _loggerFactory.CreateLogger<ShellGameLauncher>()), () => _lifecycle.Current.State);
 
             var lan = NetworkInfo.PrivateIPv4Addresses();
             var details = lan.Count == 0
@@ -86,10 +92,11 @@ public partial class App : Application
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
                 () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
-                () => InstallSunshineAsync(installer), installer.IsConfigured, TimeProvider.System);
+                () => InstallSunshineAsync(installer), installer.IsConfigured, TimeProvider.System, _games, PickProgram);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
+            _games.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
             _timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += (_, _) => _viewModel.RefreshPending();
             _timer.Start();
@@ -126,7 +133,7 @@ public partial class App : Application
         try
         {
             _agent = CompanionApi.Build(new CompanionApiOptions(_lifecycle, _settings, _version, _certificate!, _pairing!,
-                    new DeviceAuthenticator(_devices!), IPAddress.Any, ApiDefaults.Port),
+                    new DeviceAuthenticator(_devices!), _games!, _launches!, IPAddress.Any, ApiDefaults.Port),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
@@ -172,6 +179,17 @@ public partial class App : Application
             InstallResult.DownloadFailed => "The download failed. Check your internet connection and try again.",
             _ => "The installer did not finish. Try again or install Sunshine manually.",
         };
+    }
+
+    private static string? PickProgram()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose a game",
+            Filter = "Programs and shortcuts (*.exe;*.lnk)|*.exe;*.lnk",
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 
     private static string FormatFingerprint(byte[] fp)

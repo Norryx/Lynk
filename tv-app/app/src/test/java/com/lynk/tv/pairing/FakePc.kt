@@ -21,6 +21,17 @@ class FakePc(
     var decision: Decision = Decision.Approve,
     var rateLimited: Boolean = false,
 ) : Closeable {
+    /** Games the PC lists: id to title. `launchable` false marks entries whose program is gone. */
+    var games: MutableList<Triple<String, String, Boolean>> = mutableListOf()
+
+    /** Set to make launch answer 409 with this code (for example host_busy). */
+    var launchRejection: String? = null
+
+    /** States returned by successive polls of the launch; the last one repeats. Pairs of state and errorCode. */
+    var launchStates: List<Pair<String, String?>> = listOf("running" to null)
+    var lastLaunchBody: String? = null
+    private var launchPolls = 0
+
     val fingerprint: String = PairingCrypto.sha256Hex(cert.certificate.encoded)
     val credential = "ab".repeat(32)
     var lastCode: String? = null
@@ -52,7 +63,7 @@ class FakePc(
         reply(ex, status, """{"code":"$code","message":"x","retryable":$retryable}""")
 
     private fun handle(ex: HttpExchange) {
-        val path = ex.requestURI.path
+        val path = ex.requestURI.rawPath
         requests += "${ex.requestMethod} $path"
         val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
         val obj = if (body.isBlank()) null else json.parseToJsonElement(body) as? JsonObject
@@ -61,11 +72,11 @@ class FakePc(
 
         when {
             path == "/api/v1/health" ->
-                reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"ready","apiVersion":"0.2.0","activeSessionId":null}""")
+                reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"ready","apiVersion":"0.3.0","activeSessionId":null}""")
 
             path == "/api/v1/host/status" ->
                 if (auth == "Bearer $credential") {
-                    reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"streaming","apiVersion":"0.2.0","activeSessionId":"s1"}""")
+                    reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"streaming","apiVersion":"0.3.0","activeSessionId":"s1"}""")
                 } else {
                     error(ex, 401, "unauthorized")
                 }
@@ -76,6 +87,32 @@ class FakePc(
                 claimHash = field("claimSecretHash")
                 reply(ex, 201, """{"challengeId":"c1","pcNonce":"${pcNonce.toHex()}","expiresAt":"2026-12-15T12:02:00+00:00"}""")
             }
+
+            path == "/api/v1/games" ->
+                if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else
+                    reply(ex, 200, """{"items":[${games.joinToString(",") { (id, title, ok) ->
+                        """{"id":"$id","title":"$title","launchable":$ok,"lastPlayedAt":null}"""
+                    }}]}""")
+
+            path.startsWith("/api/v1/games/") && path.endsWith("/launch") -> {
+                lastLaunchBody = body
+                val id = path.removePrefix("/api/v1/games/").removeSuffix("/launch")
+                when {
+                    auth != "Bearer $credential" -> error(ex, 401, "unauthorized")
+                    games.none { it.first == id } -> error(ex, 404, "game_not_found")
+                    launchRejection != null -> error(ex, 409, launchRejection!!, retryable = true)
+                    else -> {
+                        launchPolls = 0
+                        reply(ex, 202, """{"launchId":"l1","gameId":"$id","state":"launching","errorCode":null}""")
+                    }
+                }
+            }
+
+            path.startsWith("/api/v1/launches/") ->
+                if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else {
+                    val (state, code) = launchStates[minOf(launchPolls++, launchStates.size - 1)]
+                    reply(ex, 200, """{"launchId":"l1","gameId":"x","state":"$state","errorCode":${code?.let { "\"$it\"" } ?: "null"}}""")
+                }
 
             path.endsWith("/reveal") -> {
                 val nonce = field("tvNonce")!!.hexToBytes()

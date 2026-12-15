@@ -26,6 +26,25 @@ internal sealed class MemoryStore : IPairedDeviceStore
     public PairedDevice? FindByCredentialHash(string h) => _d.FirstOrDefault(x => x.CredentialHash == h);
 }
 
+internal sealed class MemoryGameStore : IGameStore
+{
+    public List<GameEntry> Saved { get; private set; } = [];
+    public Task<IReadOnlyList<GameEntry>> LoadAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<GameEntry>>(Saved.ToList());
+    public Task SaveAsync(IReadOnlyList<GameEntry> games, CancellationToken ct = default) { Saved = games.ToList(); return Task.CompletedTask; }
+}
+
+/// <summary>Records what it was asked to start and finishes when the test says so.</summary>
+internal sealed class FakeLauncher : IGameLauncher
+{
+    public List<GameEntry> Started { get; } = [];
+    public TaskCompletionSource<LaunchOutcome> Gate { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task<LaunchOutcome> LaunchAsync(GameEntry game, CancellationToken ct)
+    {
+        Started.Add(game);
+        return Gate.Task.WaitAsync(ct);
+    }
+}
+
 /// <summary>A real Kestrel host on loopback with a real identity certificate, and a TV-side HTTP client.</summary>
 internal sealed class ApiFixture : IAsyncDisposable
 {
@@ -36,6 +55,10 @@ internal sealed class ApiFixture : IAsyncDisposable
     public FakeTime Time { get; } = new();
     public MemoryStore Devices { get; } = new();
     public PairingService Pairing { get; }
+    public MemoryGameStore GameStore { get; } = new();
+    public GameCatalog Games { get; }
+    public FakeLauncher Launcher { get; } = new();
+    public LaunchService Launches { get; }
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -47,10 +70,12 @@ internal sealed class ApiFixture : IAsyncDisposable
         Certificate = new IdentityCertificateStore(Path.Combine(_dir, "id.pfx.dpapi")).LoadOrCreate();
         Fingerprint = IdentityCertificateStore.Fingerprint(Certificate);
         Pairing = new PairingService(Fingerprint, Devices, Time, options);
+        Games = new GameCatalog(GameStore, _ => true);
+        Launches = new LaunchService(Games, Launcher, () => Lifecycle.Current.State, timeout: TimeSpan.FromSeconds(5));
         _app = CompanionApi.Build(new CompanionApiOptions(
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
-            new DeviceAuthenticator(Devices), IPAddress.Loopback, Port: 0));
+            new DeviceAuthenticator(Devices), Games, Launches, IPAddress.Loopback, Port: 0));
 
         var handler = new HttpClientHandler
         {
@@ -135,9 +160,9 @@ internal sealed class ApiFixture : IAsyncDisposable
         }
     }
 
-    public HttpRequestMessage Authed(string path, string? token)
+    public HttpRequestMessage Authed(string path, string? token, HttpMethod? method = null)
     {
-        var req = new HttpRequestMessage(HttpMethod.Get, path);
+        var req = new HttpRequestMessage(method ?? HttpMethod.Get, path);
         if (token is not null) req.Headers.Authorization = new("Bearer", token);
         return req;
     }

@@ -54,6 +54,7 @@ fun HomeScreen(
     notice: Notice?,
     exportState: ExportState,
     versionName: String,
+    onOpenGames: () -> Unit,
     onOpenPc: () -> Unit,
     onExportDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,9 +84,9 @@ fun HomeScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             HomeCard(
                 title = stringResource(R.string.home_games_title),
-                body = stringResource(R.string.home_games_empty),
+                body = stringResource(if (paired == null) R.string.home_games_empty else R.string.home_games_ready),
                 tag = HomeTags.GamesCard,
-                onClick = {},
+                onClick = onOpenGames,
                 modifier = Modifier.weight(1f).focusRequester(firstCardFocus),
             )
             HomeCard(
