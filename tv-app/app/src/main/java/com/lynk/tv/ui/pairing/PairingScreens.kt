@@ -49,6 +49,7 @@ import com.lynk.tv.pairing.PairedHost
 import com.lynk.tv.pairing.PairingFailure
 import com.lynk.tv.pairing.PairingState
 import com.lynk.tv.ui.LynkButton
+import com.lynk.tv.ui.RequestFocusWhenChanged
 import com.lynk.tv.ui.theme.LynkColors
 import kotlinx.coroutines.delay
 
@@ -87,7 +88,7 @@ fun DiscoverScreen(
 ) {
     val first = remember { FocusRequester() }
     // Focus the first host when one appears, otherwise the manual fallback, so a remote works at once.
-    LaunchedEffect(state.hosts.isEmpty()) { runCatching { first.requestFocus() } }
+    RequestFocusWhenChanged(state.hosts.isEmpty(), first)
 
     Page(stringResource(R.string.discover_title)) {
         when {
@@ -166,7 +167,7 @@ private fun ErrorText(text: String) = Text(text, fontSize = 20.sp, color = LynkC
 @Composable
 fun PairingScreen(target: HostTarget, state: PairingState?, onCancel: () -> Unit, onTryAgain: () -> Unit, onDone: () -> Unit) {
     val primary = remember { FocusRequester() }
-    LaunchedEffect(state?.javaClass) { runCatching { primary.requestFocus() } }
+    RequestFocusWhenChanged(state?.javaClass, primary)
 
     Page(stringResource(R.string.pairing_title)) {
         when (state) {

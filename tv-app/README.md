@@ -35,6 +35,8 @@ Current state (Phase 2): a standalone Compose for TV shell (`com.lynk.tv`) with 
 
 The Moonlight fork is not merged yet.
 
+Phase 3 adds `library/GameLibrary` and the Games screens: the list (loading, empty, error and retry states; initials tiles until the PC can send artwork), launch progress, and failure screens for busy PC, removed game, missing program, timeout and unreachable PC. A 401 anywhere clears the pairing and returns the user to the connect flow. Focus rings on buttons are drawn from the real focus state because the stock Surface ring was missing on a button focused right after a screen swap on the real TV.
+
 Tests: pairing runs against a fake PC over real HTTPS (JDK `HttpsServer` plus okhttp-tls), including an impostor certificate. `forkEvery = 1` is set for unit tests because Robolectric installs Conscrypt JVM-wide, which breaks plain JDK TLS in the same JVM. The file-backed DataStore cannot be used repeatedly on Windows tests, so store tests use an in-memory DataStore.
 
 ## Build and test

@@ -28,7 +28,9 @@ pc-app/
 └── README.md
 ```
 
-Phase 2 is implemented: HTTPS companion API with a self-signed identity certificate (DPAPI-protected), numeric-comparison pairing approved in the WPF window, device revocation, mDNS advertisement (`dnsapi.dll`), and setup checks (Sunshine detection, compatibility report, consent-gated installer). Game catalog and launch are Phase 3.
+Phase 2 is implemented: HTTPS companion API with a self-signed identity certificate (DPAPI-protected), numeric-comparison pairing approved in the WPF window, device revocation, mDNS advertisement (`dnsapi.dll`), and setup checks (Sunshine detection, compatibility report, consent-gated installer). Phase 3 adds the game library: a catalog (`%LOCALAPPDATA%\Lynk\games.json`) managed in the Games tab, `GET /games`, `POST /games/{id}/launch` and `GET /launches/{id}` (contract 0.3.0).
+
+Launching is direct, not through Sunshine: the per-user process starts the program or hands an allow-listed launcher link (Steam, Epic, GOG, Ubisoft, EA, Battle.net) to the shell, so the game appears on the signed-in desktop. The TV sends only a game id; paths and links exist only in the PC catalog, are validated when added and again before launch (absolute local `.exe`/`.lnk`, no UNC paths, no scripts), and the launch request body is never read. "Running" means the program is alive after a 3 s grace period or exited with code 0, or the shell accepted the link; it does not mean a window is visible. `SunshineAppMapper` maps entries to Sunshine `apps.json` fields but writes nothing: launching through Sunshine belongs to Phase 4, when streaming and a pinned Sunshine exist.
 
 Deviations and open points:
 - Paired devices are stored in a DPAPI-protected JSON file, not SQLite (no query need yet).

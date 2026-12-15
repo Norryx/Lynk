@@ -37,6 +37,7 @@ import com.lynk.tv.library.LaunchProblem
 import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.ui.LynkButton
+import com.lynk.tv.ui.RequestFocusWhenChanged
 import com.lynk.tv.ui.theme.LynkColors
 
 object LibraryTags {
@@ -64,7 +65,7 @@ private fun Body(text: String, modifier: Modifier = Modifier, color: androidx.co
 @Composable
 fun LibraryScreen(state: LibraryUi, onLaunch: (GameDto) -> Unit, onRetry: () -> Unit, onBack: () -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(state) { runCatching { first.requestFocus() } }
+    RequestFocusWhenChanged(state, first)
 
     Page(stringResource(R.string.library_title)) {
         when (state) {
@@ -80,7 +81,8 @@ fun LibraryScreen(state: LibraryUi, onLaunch: (GameDto) -> Unit, onRetry: () -> 
                     }
                 } else {
                     // Rows of tiles in a scrolling column: D-pad focus scrolls the focused tile into view.
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    // Padding inside the scroll area leaves room for the scaled focus border, which is otherwise clipped.
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         state.games.chunked(3).forEachIndexed { row, games ->
                             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                                 games.forEachIndexed { col, game ->
@@ -163,7 +165,7 @@ internal fun initials(title: String): String {
 @Composable
 fun LaunchScreen(state: LaunchUi, onCancel: () -> Unit, onRetry: () -> Unit, onBackToLibrary: () -> Unit) {
     val primary = remember { FocusRequester() }
-    LaunchedEffect(state) { runCatching { primary.requestFocus() } }
+    RequestFocusWhenChanged(state, primary)
 
     when (state) {
         LaunchUi.Idle, LaunchUi.Unauthorized -> Unit
