@@ -34,7 +34,7 @@ Launching is direct, not through Sunshine: the per-user process starts the progr
 
 Deviations and open points:
 - Paired devices are stored in a DPAPI-protected JSON file, not SQLite (no query need yet).
-- The Sunshine installer is inert: `Distribution.PinnedSunshine` is `null` until a release and its licence are pinned. It never replaces an existing install.
+- The Sunshine installer is pinned to one release (see `Distribution.cs`, `docs/phase0.md`): MSI downloaded from the official release, SHA-256 checked, run elevated through msiexec after consent. It never replaces an existing install.
 - mDNS registration was verified only against the real Android TV (NSD found the PC). Other clients are untested.
 
 ## Build and run

@@ -86,7 +86,7 @@ public sealed class SunshineInstaller(
         if (release is null) return InstallResult.NoPinnedRelease;
         if (detect().Installed) return InstallResult.AlreadyInstalled;
 
-        var path = Path.Combine(Path.GetTempPath(), $"lynk-sunshine-{Guid.NewGuid():N}.exe");
+        var path = Path.Combine(Path.GetTempPath(), $"lynk-sunshine-{Guid.NewGuid():N}{Path.GetExtension(release.DownloadUrl.AbsolutePath)}");
         try
         {
             try
@@ -108,7 +108,8 @@ public sealed class SunshineInstaller(
 
             var exit = await runner.RunElevatedAsync(path, cancellationToken).ConfigureAwait(false);
             logger?.LogInformation("Sunshine installer exited with {Code}", exit);
-            return exit == 0 ? InstallResult.Installed : InstallResult.InstallerFailed;
+            // 3010 is the Windows Installer code for "installed, restart needed".
+            return exit is 0 or 3010 ? InstallResult.Installed : InstallResult.InstallerFailed;
         }
         finally
         {
@@ -130,10 +131,19 @@ public sealed class HttpFileDownloader(HttpClient http) : IFileDownloader
 
 public sealed class ElevatedProcessRunner : IInstallerRunner
 {
+    /// <summary>An .msi is run through msiexec (passive: progress shown, no questions); anything else is run directly.</summary>
+    public static ProcessStartInfo BuildStartInfo(string installerPath)
+    {
+        var isMsi = string.Equals(Path.GetExtension(installerPath), ".msi", StringComparison.OrdinalIgnoreCase);
+        return isMsi
+            ? new ProcessStartInfo("msiexec.exe", $"/i \"{installerPath}\" /passive /norestart") { UseShellExecute = true, Verb = "runas" }
+            : new ProcessStartInfo(installerPath) { UseShellExecute = true, Verb = "runas" };
+    }
+
     public async Task<int> RunElevatedAsync(string installerPath, CancellationToken cancellationToken)
     {
         // The shell shows the UAC prompt; the app itself never runs elevated.
-        using var process = Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true, Verb = "runas" })
+        using var process = Process.Start(BuildStartInfo(installerPath))
                             ?? throw new InvalidOperationException("Installer did not start.");
         await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         return process.ExitCode;

@@ -3,11 +3,21 @@ using Lynk.PC.Infrastructure;
 namespace Lynk.PC.App;
 
 /// <summary>
-/// Build-time distribution choices. <see cref="PinnedSunshine"/> stays null until a release has
-/// been pinned with a verified SHA-256 and the Sunshine redistribution decision in
-/// docs/phase0.md is closed. While null, the app only detects Sunshine and never installs it.
+/// Build-time distribution choices. Sunshine is pinned to one tested release: the installer is
+/// downloaded from the project's official GitHub release at install time (it is not bundled or
+/// redistributed by Lynk) and is refused unless its SHA-256 matches the value below.
+///
+/// To update: pick a release, download Sunshine-Windows-AMD64-installer.msi, compute its SHA-256 and
+/// compare it with the digest GitHub shows for the asset, re-test, then change all three values.
+/// Sunshine is licensed GPL-3.0 (verified on the repository, 2026-12-15). Running its installer as a
+/// separate program is not distribution of Sunshine by Lynk; bundling it would be.
 /// </summary>
 internal static class Distribution
 {
-    public static SunshineRelease? PinnedSunshine => null;
+    public const string SunshineTag = "v2026.914.233613";
+
+    public static SunshineRelease? PinnedSunshine { get; } = new(
+        SunshineTag,
+        new Uri($"https://github.com/SunshineStream/Sunshine/releases/download/{SunshineTag}/Sunshine-Windows-AMD64-installer.msi"),
+        "1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf");
 }

@@ -126,4 +126,28 @@ public class SetupTests
     [InlineData("169.254.1.1", false)]
     public void Private_address_detection(string ip, bool expected)
         => Assert.Equal(expected, NetworkInfo.IsPrivate(System.Net.IPAddress.Parse(ip)));
+
+    [Fact]
+    public void Msi_installers_run_through_msiexec_elevated_and_exes_run_directly()
+    {
+        var msi = ElevatedProcessRunner.BuildStartInfo(@"C:\Temp\a b\x.MSI");
+        Assert.Equal("msiexec.exe", msi.FileName);
+        Assert.Equal("\"C:\\Temp\\a b\\x.MSI\"".Insert(0, "/i ") + " /passive /norestart", msi.Arguments);
+        Assert.Equal("runas", msi.Verb);
+
+        var exe = ElevatedProcessRunner.BuildStartInfo(@"C:\Temp\x.exe");
+        Assert.Equal(@"C:\Temp\x.exe", exe.FileName);
+        Assert.Equal("runas", exe.Verb);
+    }
+
+    [Theory]
+    [InlineData(0, InstallResult.Installed)]
+    [InlineData(3010, InstallResult.Installed)]
+    [InlineData(1603, InstallResult.InstallerFailed)]
+    public async Task Installer_exit_codes_map_to_results(int exit, InstallResult expected)
+    {
+        var dl = new FakeDownloader(Payload);
+        var result = await new SunshineInstaller(Release(), dl, new FakeRunner(exit), () => Missing).InstallAsync(true);
+        Assert.Equal(expected, result);
+    }
 }
