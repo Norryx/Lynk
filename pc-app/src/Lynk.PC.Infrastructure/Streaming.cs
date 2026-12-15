@@ -20,7 +20,8 @@ public sealed record StreamingState(
     bool Managed = false,
     DateTimeOffset? ManagedSince = null,
     DateTimeOffset? ConfiguredAt = null,
-    List<string>? AppUuids = null);
+    List<string>? AppUuids = null,
+    int SettingsRevision = 0);
 
 public sealed class StreamingStateStore(string path)
 {
@@ -185,6 +186,8 @@ public sealed class SunshineConfigurator(
         {
             var current = File.Exists(conf) ? await File.ReadAllTextAsync(conf, cancellationToken).ConfigureAwait(false) : "";
             var next = SunshineConfFile.SetOption(current, "origin_web_ui_allowed", "pc");
+            // No tray icon or desktop notifications: to an everyday user a program they did not choose to run looks unwanted.
+            next = SunshineConfFile.SetOption(next, "system_tray", "disabled");
             var temp = conf + ".lynk-tmp";
             await File.WriteAllTextAsync(temp, next, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
             File.Move(temp, conf, overwrite: true);

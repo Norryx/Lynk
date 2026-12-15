@@ -29,6 +29,9 @@ public enum ElevatedSetupOutcome { Done, Cancelled, Failed }
 /// </summary>
 public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, ILogger<StreamingHost>? logger = null)
 {
+    /// <summary>Raise when the elevated step gains a setting, so already configured PCs are offered the update once.</summary>
+    public const int CurrentSettingsRevision = 1;
+
     public const string ElevatedArgument = "--configure-streaming";
 
     private readonly StreamingStateStore _state = new(paths.StreamingStateFile);
@@ -49,6 +52,12 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             return new StreamingInfo(StreamingStatus.NotManaged,
                 "A streaming host is already installed that Lynk did not set up. Lynk leaves it alone until you let it manage it.",
                 "Let Lynk manage it");
+        }
+
+        if (SettingsOutdated)
+        {
+            return new StreamingInfo(StreamingStatus.NeedsSetup,
+                "Lynk has an update for the streaming setup (it hides the streaming host's tray icon). Windows will ask for administrator approval.", "Apply update");
         }
 
         using var client = CreateClient(sunshine);
@@ -84,6 +93,12 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             if (DateTime.UtcNow >= deadline) return false;
             await Task.Delay(pause ?? TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>True for a host that was set up by an older Lynk and lacks a newer setting.</summary>
+    public bool SettingsOutdated
+    {
+        get { var s = _state.Load(); return s.Managed && s.ConfiguredAt is not null && s.SettingsRevision < CurrentSettingsRevision; }
     }
 
     public const string AdminAddress = "https://localhost:47990/";
@@ -158,7 +173,7 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         Directory.CreateDirectory(Path.GetDirectoryName(paths.StreamingHostCertFile)!);
         File.Copy(SunshineClient.HostCertificatePath(dir), paths.StreamingHostCertFile, overwrite: true);
 
-        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow });
+        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = CurrentSettingsRevision });
         return (int)ConfigureResult.Ok;
     }
 

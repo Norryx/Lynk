@@ -70,6 +70,7 @@ public sealed class SunshineConfiguratorTests : IDisposable
 
         Assert.Equal(ConfigureResult.Ok, result);
         Assert.Equal(["creds:lynk:secret", "restart:pc"], calls);
+        Assert.Equal("disabled", SunshineConfFile.GetOption(File.ReadAllText(Conf), "system_tray"));
         Assert.Contains("port = 47989", File.ReadAllText(Conf));
         Assert.False(File.Exists(Conf + ".lynk-tmp"));
     }
@@ -207,6 +208,22 @@ public sealed class StreamingStoresTests : IDisposable
 
         Assert.Equal(StreamingStatus.NeedsSetup, info.Status);
         Assert.Equal("Check again", info.ActionText);
+    }
+
+    [Fact]
+    public async Task A_host_set_up_by_an_older_lynk_is_offered_the_update_once()
+    {
+        var paths = new AppPaths(_dir);
+        var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, null));
+        host.MarkManaged();
+        var store = new StreamingStateStore(paths.StreamingStateFile);
+        store.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow }); // revision 0, as written before the tray setting existed
+
+        Assert.True(host.SettingsOutdated);
+        Assert.Equal("Apply update", (await host.EvaluateAsync()).ActionText);
+
+        store.Update(s => s with { SettingsRevision = StreamingHost.CurrentSettingsRevision });
+        Assert.False(host.SettingsOutdated);
     }
 
     [Fact]
