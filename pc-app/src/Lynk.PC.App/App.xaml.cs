@@ -332,7 +332,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Whatever the Setup tab's single button means right now: install, take over, or finish setup.</summary>
+    /// <summary>Whatever the overview's single setup button means right now: install, take over, or finish setup.</summary>
     private async Task<string> ApplyLinkSpeedAsync(int mbps)
     {
         if (_streaming is null) return "";
