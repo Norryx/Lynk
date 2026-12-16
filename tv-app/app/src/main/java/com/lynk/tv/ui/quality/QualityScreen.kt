@@ -93,14 +93,18 @@ fun QualityPanel(
                 Text(stringResource(R.string.quality_title), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary)
 
                 Section(R.string.quality_resolution)
-                VideoResolution.entries.forEach { resolution ->
+                val resolutions = VideoResolution.available(state.maxHeight)
+                resolutions.forEach { resolution ->
                     LynkButton(
                         pictureLabel(resolution, state.fps), { onResolution(resolution) },
                         Modifier.rowEnds(0, 1).testTag(QualityTags.resolution(resolution))
                             // Focus starts on the current one, so a stray OK changes nothing.
-                            .then(if (resolution == state.resolution) Modifier.focusRequester(first) else Modifier),
-                        compact = true, selected = state.resolution == resolution,
+                            .then(if (resolution == state.usedResolution) Modifier.focusRequester(first) else Modifier),
+                        compact = true, selected = state.usedResolution == resolution,
                     )
+                }
+                if (resolutions.size < VideoResolution.entries.size) {
+                    Text(stringResource(R.string.quality_resolution_limit), fontSize = 15.sp, color = LynkColors.TextSecondary)
                 }
 
                 Section(R.string.quality_fps)

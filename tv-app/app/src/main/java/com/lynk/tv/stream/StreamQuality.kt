@@ -6,7 +6,18 @@ enum class LinkType { Ethernet, Wifi5, Wifi24, Unknown }
 /** Video format asked from the PC. [moonlightValue] is what the Moonlight module reads. */
 enum class VideoCodec(val moonlightValue: String) { H264("neverh265"), Hevc("forceh265"), Av1("forceav1") }
 
-enum class VideoResolution(val moonlightValue: String) { FullHd("1920x1080"), QuadHd("2560x1440"), Uhd("3840x2160") }
+enum class VideoResolution(val moonlightValue: String, val height: Int) {
+    FullHd("1920x1080", 1080), QuadHd("2560x1440", 1440), Uhd("3840x2160", 2160);
+
+    companion object {
+        /** The sizes the PC screen can switch to; all of them while the PC has not said. */
+        fun available(maxHeight: Int?): List<VideoResolution> =
+            entries.filter { maxHeight == null || it.height <= maxHeight }.ifEmpty { listOf(FullHd) }
+    }
+
+    /** This size, or the largest one the PC screen has when it lacks this one. The stored choice stays. */
+    fun within(maxHeight: Int?): VideoResolution = if (this in available(maxHeight)) this else available(maxHeight).last()
+}
 
 enum class VideoFps(val value: Int) { Fps30(30), Fps60(60) }
 

@@ -44,4 +44,12 @@ class StreamQualityTest {
         assertEquals(60, StreamQuality.bitrateMbps(cable, LinkType.Ethernet))
         assertEquals(10, StreamQuality.bitrateMbps(cable, LinkType.Wifi24))
     }
+
+    @Test
+    fun aSizeThePcScreenLacksBecomesTheLargestItHas() {
+        assertEquals(VideoResolution.QuadHd, VideoResolution.Uhd.within(1440))
+        assertEquals(VideoResolution.Uhd, VideoResolution.Uhd.within(null))
+        assertEquals(VideoResolution.FullHd, VideoResolution.QuadHd.within(1080))
+        assertEquals(VideoResolution.FullHd, VideoResolution.FullHd.within(2160))
+    }
 }

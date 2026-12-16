@@ -80,7 +80,12 @@ data class QualityUi(
     val codec: VideoCodec = VideoCodec.Hevc,
     val resolution: VideoResolution = VideoResolution.FullHd,
     val fps: VideoFps = VideoFps.Fps60,
-)
+    /** From the PC, see [VideoResolution.available]. */
+    val maxHeight: Int? = null,
+) {
+    /** What a stream that starts now would use. */
+    val usedResolution: VideoResolution get() = resolution.within(maxHeight)
+}
 
 enum class NetworkCheck { Idle, Running, Failed, NoPc }
 
@@ -224,7 +229,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    suspend fun videoSettings(): QualitySettings = container.settings.quality.first()
+    suspend fun videoSettings(): QualitySettings =
+        container.settings.quality.first().let { it.copy(resolution = it.resolution.within(_quality.value.maxHeight)) }
 
     fun chooseQuality(mbps: Int?) {
         viewModelScope.launch {
@@ -256,6 +262,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     stored.codec,
                     stored.resolution,
                     stored.fps,
+                    _quality.value.maxHeight,
                 )
             }
             show(NetworkCheck.Running)
@@ -652,6 +659,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         when (val r = api.hostStatus(credential)) {
             is ApiResult.Ok -> {
                 onHostEvent(HostEvent.Reported(r.value.state, r.value.activeSessionId))
+                _quality.update { it.copy(maxHeight = r.value.maxVideoHeight) }
                 learnWake(host, api, credential)
                 // The PC came back by itself, for example it was woken with its own power button.
                 if (_screen.value == Screen.Wake && wakeJob?.isActive != true) {

@@ -20,7 +20,8 @@ public sealed record HostStatusDto(
     string State,
     string ApiVersion,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SunshineReady,
-    string? ActiveSessionId);
+    string? ActiveSessionId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxVideoHeight = null);
 
 public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash);
 public sealed record PairingRevealDto(string? TvNonce);
@@ -44,7 +45,8 @@ public sealed record CompanionApiOptions(
     IPAddress ListenAddress,
     int Port = ApiDefaults.Port,
     Func<IPAddress?, WakeTarget?>? Wake = null,
-    IGameControllerSupport? Controllers = null);
+    IGameControllerSupport? Controllers = null,
+    Func<int?>? MaxVideoHeight = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -141,7 +143,7 @@ public static class CompanionApi
             return await next(ctx);
         });
 
-        authed.MapGet("/host/status", () => Results.Json(Status()));
+        authed.MapGet("/host/status", () => Results.Json(Status() with { MaxVideoHeight = o.MaxVideoHeight?.Invoke() }));
 
         // Only for a paired TV: /health and /host/status must not carry the hardware address.
         authed.MapGet("/host/wake", (HttpContext ctx) =>

@@ -95,6 +95,21 @@ public class CompanionApiTests
     }
 
     [Fact]
+    public async Task Screen_size_is_sent_to_a_paired_tv_only()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        f.Running();
+        f.MaxVideoHeight = 1440;
+        var credential = await new ApiFixture.TvSession(f).PairFullyAsync();
+
+        var status = await Json(await f.Http.SendAsync(f.Authed("/api/v1/host/status", credential)));
+        Assert.Equal(1440, status.GetProperty("maxVideoHeight").GetInt32());
+
+        var health = await Json(await f.Http.GetAsync("/api/v1/health"));
+        Assert.False(health.TryGetProperty("maxVideoHeight", out _));
+    }
+
+    [Fact]
     public async Task Both_sides_compute_the_same_code_and_a_wrong_certificate_would_not()
     {
         await using var f = await ApiFixture.StartAsync();

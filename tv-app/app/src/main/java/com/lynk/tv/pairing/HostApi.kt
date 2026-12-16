@@ -26,6 +26,8 @@ data class HostStatusDto(
     val apiVersion: String,
     val sunshineReady: Boolean? = null,
     val activeSessionId: String? = null,
+    /** Largest picture height the PC screen can switch to, null when unknown (contract 0.4.8). */
+    val maxVideoHeight: Int? = null,
 )
 
 @Serializable

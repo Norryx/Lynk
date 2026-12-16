@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                                     LibraryScreen(
                                         library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back,
                                         artwork = viewModel::artwork,
-                                        pictureSetting = pictureLabel(quality.resolution, quality.fps),
+                                        pictureSetting = pictureLabel(quality.usedResolution, quality.fps),
                                         onOpenQuality = viewModel::openQuality,
                                         controllerOnly = controllerOnly,
                                         onControllerOnly = viewModel::setControllerOnly,

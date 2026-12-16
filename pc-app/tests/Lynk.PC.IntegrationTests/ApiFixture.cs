@@ -118,6 +118,7 @@ internal sealed class ApiFixture : IAsyncDisposable
     public FakeArtwork Artwork { get; } = new();
     public FakeStopper Stopper { get; } = new();
     public FakeControllers Controllers { get; } = new();
+    public int? MaxVideoHeight { get; set; }
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -134,7 +135,7 @@ internal sealed class ApiFixture : IAsyncDisposable
         _app = CompanionApi.Build(new CompanionApiOptions(
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
-            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers));
+            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers, MaxVideoHeight: () => MaxVideoHeight));
 
         var handler = new HttpClientHandler
         {

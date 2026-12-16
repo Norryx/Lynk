@@ -177,7 +177,8 @@ public partial class App : Application
                     _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>(),
                         windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
                     local => NetworkInfo.WakeTargetFor(local),
-                    _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>())),
+                    _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>()),
+                    DisplayModes.MaxVideoHeight),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.4.7
+  version: 0.4.8
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -120,6 +120,7 @@ components:
         apiVersion: { type: string }
         sunshineReady: { type: boolean }
         activeSessionId: { type: [string, "null"] }
+        maxVideoHeight: { type: integer, enum: [1080, 1440, 2160], description: "Only on `GET /host/status`: the largest 16:9 picture the PC screen can switch to. The TV does not offer larger ones. Absent when the PC cannot tell. Added in 0.4.8." }
     Game:
       type: object
       required: [id, title, launchable]

@@ -127,4 +127,14 @@ class QualityPanelTest {
         assertEquals(VideoCodec.Av1, picked)
         rule.onNodeWithTag(QualityTags.CodecMenu).assertIsFocused()
     }
+
+    @Test
+    fun aSizeThePcScreenLacksIsNotOfferedAndTheNextOneIsUsed() {
+        val state = QualityUi(resolution = VideoResolution.Uhd, maxHeight = 1440)
+        rule.setContent { LynkTheme { QualityPanel(state, {}, {}, {}, {}, {}, {}, {}) } }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(QualityTags.resolution(VideoResolution.Uhd)).assertDoesNotExist()
+        rule.onNodeWithTag(QualityTags.resolution(VideoResolution.QuadHd)).assertIsFocused().assertIsSelected()
+    }
 }

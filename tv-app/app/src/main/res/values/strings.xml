@@ -114,6 +114,7 @@
     <string name="quality_recommended">Recommended: %1$d Mbps</string>
     <string name="quality_value" translatable="false">%1$d Mbps</string>
     <string name="quality_resolution">Resolution</string>
+    <string name="quality_resolution_limit">The PC screen cannot show a higher resolution.</string>
     <string name="quality_full_hd" translatable="false">1080p</string>
     <string name="quality_quad_hd" translatable="false">1440p</string>
     <string name="quality_fps">Frame rate</string>

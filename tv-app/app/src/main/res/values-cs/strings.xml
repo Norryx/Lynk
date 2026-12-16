@@ -110,6 +110,7 @@
     <string name="quality_auto">Automaticky</string>
     <string name="quality_recommended">Doporučeno: %1$d Mbps</string>
     <string name="quality_resolution">Rozlišení</string>
+    <string name="quality_resolution_limit">Vyšší rozlišení obrazovka počítače neumí.</string>
     <string name="quality_fps">Snímková frekvence</string>
     <string name="quality_codec">Formát videa</string>
     <string name="quality_check_again">Zkontrolovat znovu</string>
