@@ -27,6 +27,11 @@ public static class SunshineAppMapper
         var app = new JsonObject { ["name"] = game.Title, ["uuid"] = UuidFor(game.Id) };
         switch (game.Kind)
         {
+            // A Rockstar starter exits once the launcher takes over, which must not end the stream.
+            case GameKind.Executable when game.Source == "rockstar":
+                app["detached"] = new JsonArray("\"" + game.Target + "\"");
+                app["working-dir"] = Path.GetDirectoryName(game.Target) ?? "";
+                break;
             case GameKind.Executable:
                 app["cmd"] = "\"" + game.Target + "\"";
                 app["working-dir"] = Path.GetDirectoryName(game.Target) ?? "";

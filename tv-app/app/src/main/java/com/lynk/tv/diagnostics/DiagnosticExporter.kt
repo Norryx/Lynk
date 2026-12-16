@@ -17,6 +17,7 @@ import java.time.Instant
 class DiagnosticExporter(
     private val context: Context,
     private val logSink: FileLogSink,
+    private val streamSink: FileLogSink,
 ) {
     fun export(settings: AppSettings, host: HostSnapshot): Uri {
         val dir = File(context.filesDir, "diagnostics").apply { mkdirs() }
@@ -38,7 +39,7 @@ class DiagnosticExporter(
             hostState = host.state.name,
             settingsSummary = mapOf("deviceId" to settings.deviceId),
         )
-        file.outputStream().use { DiagnosticBundle.write(it, info, logSink.files()) }
+        file.outputStream().use { DiagnosticBundle.write(it, info, logSink.files() + streamSink.files()) }
         AppLog.i("diagnostics", "Diagnostics exported", mapOf("file" to file.name, "bytes" to file.length()))
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }

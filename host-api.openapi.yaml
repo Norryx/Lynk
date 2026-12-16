@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.4.3
+  version: 0.4.4
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -454,6 +454,28 @@ paths:
               schema: { $ref: "#/components/schemas/ApiError" }
         "409":
           description: Code `host_busy` (a launch is in flight or the host is streaming, retryable) or `host_not_ready` (retryable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /network/test:
+    get:
+      summary: Download a fixed block of test data so the TV can time the link from the PC
+      description: >
+        Returns 8 MiB of meaningless bytes. The TV uses the speed to suggest a video quality. One test
+        runs at a time.
+      responses:
+        "200":
+          description: Test data
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          description: Missing or unknown device credential
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "409":
+          description: Code `test_busy`, another test is running
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }

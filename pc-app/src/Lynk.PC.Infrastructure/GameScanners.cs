@@ -13,7 +13,7 @@ namespace Lynk.PC.Infrastructure;
 public static partial class GameScanners
 {
     public static IReadOnlyList<IGameScanner> CreateDefault(ILogger? logger = null) =>
-        [new SteamScanner(logger), new EpicScanner(logger), new GogScanner(logger)];
+        [new SteamScanner(logger), new EpicScanner(logger), new GogScanner(logger), new RockstarScanner()];
 
     public static IReadOnlyList<GameScanResult> ScanAll(IEnumerable<IGameScanner> scanners, ILogger? logger = null)
     {
@@ -237,31 +237,7 @@ public static partial class GameScanners
         if (!root.TryGetProperty("AppCategories", out var categories) || categories.ValueKind != JsonValueKind.Array
             || !categories.EnumerateArray().Any(c => c.ValueKind == JsonValueKind.String && c.GetString() == "games")) return null;
 
-        var link = $"com.epicgames.launcher://apps/{Uri.EscapeDataString(ns)}%3A{Uri.EscapeDataString(item)}%3A{Uri.EscapeDataString(app)}?action=launch&silent=true";
-        return new DiscoveredGame("epic", app, title, GameKind.Uri, link);
-    }
-
-    public sealed class EpicScanner(ILogger? logger = null, string? manifestDirectory = null) : IGameScanner
-    {
-        public string Source => "epic";
-
-        public GameScanResult Scan()
-        {
-            var dir = manifestDirectory ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests");
-            if (!Directory.Exists(dir)) return new GameScanResult(Source, false, []);
-
-            var games = new List<DiscoveredGame>();
-            foreach (var file in Directory.EnumerateFiles(dir, "*.item"))
-            {
-                try
-                {
-                    if (ParseEpicManifest(File.ReadAllText(file)) is { } game) games.Add(game);
-                }
-                catch (Exception ex) when (ex is IOException or JsonException) { logger?.LogDebug(ex, "Skipped an unreadable Epic manifest"); }
-            }
-            return new GameScanResult(Source, true, games);
-        }
+        return new DiscoveredGame("epic", app, title, GameKind.Uri, EpicLink(ns, item, app));
     }
 
     // ---- GOG ----

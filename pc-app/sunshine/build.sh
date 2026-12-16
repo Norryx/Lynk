@@ -1,0 +1,7 @@
+set -e
+export PATH="$PATH:/c/Program Files/nodejs"
+export PROCESSOR_ARCHITECTURE=AMD64
+export BRANCH=master BUILD_VERSION=2026.914.233613 COMMIT=63d35f702ee9e362e43263742981836ec0710384
+cd /d/Projects/sunshine-lynk
+cmake -B build -G Ninja -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DSUNSHINE_ENABLE_TRAY=OFF -DDOTNET_EXECUTABLE=OFF
+ninja -C build -j 3 sunshine

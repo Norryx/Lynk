@@ -51,7 +51,9 @@ public partial class App : Application
         if (e.Args.Contains(StreamingHost.ElevatedArgument))
         {
             // Elevated copy started by the normal app: do the one administrator step and exit, no window.
-            var code = await new StreamingHost(_paths, () => SunshineDetector.Detect()).ElevatedMainAsync();
+            var driver = new GamepadDriverInstaller(Distribution.PinnedGamepadDriver, new HttpFileDownloader(new HttpClient()),
+                new GamepadDriverRunner(), GamepadDriverDetector.IsInstalled);
+            var code = await new StreamingHost(_paths, () => SunshineDetector.Detect(), gamepadDriver: driver).ElevatedMainAsync();
             Shutdown(code);
             return;
         }
@@ -113,7 +115,8 @@ public partial class App : Application
                 () => _streaming.GetLogin(),
                 () => Process.Start(new ProcessStartInfo(StreamingHost.AdminAddress) { UseShellExecute = true }),
                 text => Clipboard.SetText(text),
-                UnpairStreamingDeviceAsync, ScanGamesAsync);
+                UnpairStreamingDeviceAsync, ScanGamesAsync,
+                () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
@@ -258,6 +261,23 @@ public partial class App : Application
     }
 
     /// <summary>Whatever the Setup tab's single button means right now: install, take over, or finish setup.</summary>
+    private async Task<string> ApplyLinkSpeedAsync(int mbps)
+    {
+        if (_streaming is null) return "";
+        var consent = MessageBox.Show(
+            "Changing the network speed restarts the streaming host. A running stream will end. Windows will ask for administrator approval. Continue?",
+            "Network speed to the TV", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        if (!consent) return "Nothing was changed.";
+
+        var outcome = await _streaming.ApplyLinkSpeedAsync(mbps, () => _streaming.RunElevatedSetupAsync());
+        _log?.LogInformation("Link speed {Mbps} Mbps: {Outcome}", mbps, outcome);
+        if (outcome == ElevatedSetupOutcome.Cancelled) return "Administrator approval was declined. Nothing was changed.";
+        if (outcome == ElevatedSetupOutcome.Failed) return "The speed could not be changed. Export diagnostics for details.";
+        return await _streaming.WaitUntilReadyAsync(TimeSpan.FromSeconds(60))
+            ? "The network speed was changed."
+            : "The speed was saved. The streaming host is still starting; check again in a moment.";
+    }
+
     private async Task<string> RunStreamingActionAsync(StreamingStatus status)
     {
         if (_streaming is null || _installer is null) return "";
@@ -278,7 +298,7 @@ public partial class App : Application
         if (status == StreamingStatus.NotInstalled)
         {
             var consent = MessageBox.Show(
-                "Lynk will download the streaming component, check it, and install it. Windows will ask for administrator approval, once for the install and once to finish setup. Continue?",
+                "Lynk will download the streaming component and a controller driver, check them, and install them. Windows will ask for administrator approval, once for the install and once to finish setup. Continue?",
                 "Set up streaming", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
             var result = await _installer.InstallAsync(consent);
             _log?.LogInformation("Streaming host install result: {Result}", result);
@@ -298,7 +318,7 @@ public partial class App : Application
         else if (status == StreamingStatus.NotManaged)
         {
             var consent = MessageBox.Show(
-                "A streaming host is already installed on this PC. To manage it, Lynk will set its sign-in account and limit its settings page to this PC. Programs you added to it stay as they are. Continue?",
+                "A streaming host is already installed on this PC. To manage it, Lynk will set its sign-in account, limit its settings page to this PC and install a controller driver if there is none. Programs you added to it stay as they are. Continue?",
                 "Let Lynk manage it", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
             if (!consent) return "Nothing was changed.";
             _streaming.MarkManaged();
@@ -312,6 +332,7 @@ public partial class App : Application
         {
             ElevatedSetupOutcome.Done when answering => "Streaming is set up.",
             ElevatedSetupOutcome.Done => "Setup finished, but the streaming host is slow to start. Choose Check again in a moment.",
+            ElevatedSetupOutcome.ControllerDriverFailed => "Streaming is set up, but the controller driver could not be installed, so a gamepad will not work in games. Check your internet connection and choose Apply update.",
             ElevatedSetupOutcome.Cancelled => "Setup was cancelled. Choose Finish setup when you are ready.",
             _ => "Setup did not finish. Export diagnostics from the About tab if this keeps happening.",
         };

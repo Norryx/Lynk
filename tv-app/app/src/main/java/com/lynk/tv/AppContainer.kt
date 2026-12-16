@@ -10,6 +10,9 @@ import com.lynk.tv.pairing.KeystoreSecretBox
 import com.lynk.tv.pairing.PairedHostCertificates
 import com.lynk.tv.pairing.PairedHostStore
 import com.lynk.tv.settings.SettingsRepository
+import com.lynk.tv.stream.LinkType
+import com.lynk.tv.stream.StreamRecorder
+import com.lynk.tv.stream.currentLink
 import com.lynk.tv.stream.MoonlightEngine
 import com.lynk.tv.stream.StreamCoordinator
 import com.lynk.tv.stream.StreamSetup
@@ -22,10 +25,13 @@ private val Context.pairingDataStore by preferencesDataStore(name = "pairing")
 class AppContainer(context: Context) {
     val logSink = FileLogSink(File(context.filesDir, "logs"))
     val settings = SettingsRepository(context.settingsDataStore)
-    val diagnostics = DiagnosticExporter(context, logSink)
+    // About two hours of one-second samples, plus the previous file.
+    private val streamSink = FileLogSink(File(context.filesDir, "logs"), maxBytes = 1024 * 1024, name = "stream")
+    val diagnostics = DiagnosticExporter(context, logSink, streamSink)
     val pairedHost = PairedHostStore(context.pairingDataStore, KeystoreSecretBox())
     val discovery = HostDiscovery(context)
-    val streamEngine = MoonlightEngine(context)
+    val streamEngine = MoonlightEngine(context, StreamRecorder(streamSink))
+    val networkLink: () -> LinkType = { currentLink(context.applicationContext) }
     val streams = StreamCoordinator(streamEngine, PairedHostCertificates(pairedHost)) { api -> StreamSetup(api, streamEngine) }
 
     init {

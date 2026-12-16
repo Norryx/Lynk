@@ -193,6 +193,13 @@
                                 HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,0"
                                 Visibility="{Binding HasStreamingAction, Converter={StaticResource BoolToVis}}" />
                         <StackPanel Margin="0,8,0,0" Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Network speed to the TV" FontWeight="SemiBold" Margin="0,8,0,4" />
+                            <TextBlock Text="{Binding LinkSpeedText}" TextWrapping="Wrap" Foreground="#333333" />
+                            <ComboBox ItemsSource="{Binding LinkSpeeds}" SelectedItem="{Binding SelectedLinkSpeed}" DisplayMemberPath="Label"
+                                      IsEnabled="{Binding LinkSpeedSupported}" HorizontalAlignment="Left" MinWidth="320" Margin="0,8,0,0"
+                                      AutomationProperties.Name="Network speed to the TV" />
+                            <Button Content="Apply speed" Command="{Binding ApplyLinkSpeedCommand}" IsEnabled="{Binding LinkSpeedSupported}"
+                                    HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,16" />
                             <TextBlock TextWrapping="Wrap" Foreground="#333333"
                                        Text="You can open the streaming host's own settings page to check it. Your browser will warn that the certificate is not trusted, because the host made it itself; that is expected on this PC." />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -215,6 +222,8 @@
                     <Button Content="Export diagnostics" Command="{Binding ExportDiagnosticsCommand}"
                             HorizontalAlignment="Left" Padding="16,4" Margin="0,12,0,0" />
                     <TextBlock Text="{Binding LastExportMessage}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,16,0,0"
+                               Text="Gamepad support uses ViGEmBus by Nefarius Software Solutions (BSD-3-Clause). It is downloaded from its official release during setup and is no longer updated by its author." />
                 </StackPanel>
             </TabItem>
         </TabControl>

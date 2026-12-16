@@ -1,0 +1,47 @@
+package com.lynk.tv.stream
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class StreamQualityTest {
+    @Test
+    fun aMeasurementPicksTheLargestPresetWithHeadroom() {
+        assertEquals(35, StreamQuality.recommend(LinkType.Ethernet, 88))
+        assertEquals(50, StreamQuality.recommend(LinkType.Ethernet, 400))
+        assertEquals(10, StreamQuality.recommend(LinkType.Ethernet, 8))
+        assertEquals(20, StreamQuality.recommend(LinkType.Wifi24, 200))
+    }
+
+    @Test
+    fun slowFirstRunsDoNotDecideTheResult() = runBlocking {
+        val speeds = ArrayDeque(listOf(25.0, 34.0, 70.0, 86.0, 84.0, 88.0, 1.0))
+        assertEquals(88.0, StreamQuality.bestSpeed { speeds.removeFirst() }!!, 0.0)
+        assertEquals(1, speeds.size)
+        assertEquals(null, StreamQuality.bestSpeed { null })
+    }
+
+    @Test
+    fun theDefaultVideoIsFullHdHevcAndEachChoiceHasItsMoonlightValue() {
+        assertEquals(VideoCodec.Hevc, QualitySettings().codec)
+        assertEquals(VideoResolution.FullHd, QualitySettings().resolution)
+        assertEquals(VideoFps.Fps60, QualitySettings().fps)
+        assertEquals(listOf(30, 59, 60), VideoFps.entries.map { it.value })
+        assertEquals(listOf("neverh265", "forceh265", "forceav1"), VideoCodec.entries.map { it.moonlightValue })
+        assertEquals(listOf("1920x1080", "2560x1440"), VideoResolution.entries.map { it.moonlightValue })
+    }
+
+    @Test
+    fun withoutAMeasurementTheLinkDecides() {
+        assertEquals(30, StreamQuality.recommend(LinkType.Ethernet, null))
+        assertEquals(10, StreamQuality.recommend(LinkType.Wifi24, null))
+    }
+
+    @Test
+    fun aChoiceWinsAndAMeasurementFromAnotherLinkIsIgnored() {
+        assertEquals(50, StreamQuality.bitrateMbps(QualitySettings(chosenMbps = 50), LinkType.Wifi24))
+        val cable = QualitySettings(measuredMbps = 400, measuredOn = LinkType.Ethernet)
+        assertEquals(50, StreamQuality.bitrateMbps(cable, LinkType.Ethernet))
+        assertEquals(10, StreamQuality.bitrateMbps(cable, LinkType.Wifi24))
+    }
+}

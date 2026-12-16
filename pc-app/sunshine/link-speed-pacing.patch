@@ -1,0 +1,70 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index e0e8647..f050b88 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -1792,6 +1792,7 @@ namespace config {
+ #endif
+ 
+     int_between_f(vars, "fec_percentage", stream.fec_percentage, {1, 255});
++    int_between_f(vars, "video_link_speed_mbps", stream.video_link_speed_mbps, {10, 10000});
+ 
+     map_int_int_f(vars, "keybindings"s, input.keybindings);
+ 
+diff --git a/src/config.h b/src/config.h
+index 7861538..8132c14 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -260,6 +260,9 @@ namespace config {
+ 
+     // Limit the packetsize to avoid fragmentation on a low MTU link
+     int packetsize;  ///< Maximum payload size for network packets.
++
++    // Lynk change: video packets are paced for the slowest link on the way to the client.
++    int video_link_speed_mbps {100};  ///< Link speed to the client; video is sent at 80 % of it.
+   };
+ 
+   /**
+diff --git a/src/stream.cpp b/src/stream.cpp
+index 1291c9c..e38852e 100644
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -1524,6 +1524,7 @@ namespace stream {
+     auto shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
+     auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
+     auto video_epoch = std::chrono::steady_clock::now();
++    size_t logged_packets_in_1ms = 0;  // Lynk change: report the pacing once per value
+ 
+     // Video traffic is sent on this thread
+     platf::set_thread_name("stream::videoBroadcast");
+@@ -1656,8 +1657,9 @@ namespace stream {
+       }
+ 
+       try {
+-        // Use around 80% of 1Gbps          1Gbps            percent    ms     packet      byte
+-        size_t ratecontrol_packets_in_1ms = std::giga::num * 80 / 100 / 1000 / blocksize / 8;
++        // Lynk change: pace for the configured link speed, not for a fixed 1 Gbps.
++        // Use around 80% of the link          Mbps                                   percent    ms     packet      byte
++        size_t ratecontrol_packets_in_1ms = std::max<size_t>(1, static_cast<size_t>(config::stream.video_link_speed_mbps) * std::mega::num * 80 / 100 / 1000 / blocksize / 8);
+ 
+         // Send less than 64K in a single batch.
+         // On Windows, batches above 64K seem to bypass SO_SNDBUF regardless of its size,
+@@ -1669,6 +1671,19 @@ namespace stream {
+         // Generic Segmentation Offload on Linux can't do more than 64.
+         send_batch_size = std::min<size_t>(64, send_batch_size);
+ 
++        // Lynk change: a batch leaves the network adapter at full line rate, so on a link below 1 Gbps
++        // it must not be larger than one millisecond's share, or it overflows the slower port.
++        if (config::stream.video_link_speed_mbps < 1000) {
++          send_batch_size = std::min(send_batch_size, ratecontrol_packets_in_1ms);
++        }
++
++        if (logged_packets_in_1ms != ratecontrol_packets_in_1ms) {
++          logged_packets_in_1ms = ratecontrol_packets_in_1ms;
++          BOOST_LOG(info) << "Lynk pacing: link "sv << config::stream.video_link_speed_mbps << " Mbps, "sv
++                          << ratecontrol_packets_in_1ms << " packets per ms, batch of "sv << send_batch_size
++                          << " packets, packet "sv << blocksize << " bytes"sv;
++        }
++
+         // Don't ignore the last ratecontrol group of the previous frame
+         auto ratecontrol_frame_start = std::max(ratecontrol_next_frame_start, std::chrono::steady_clock::now());
+ 

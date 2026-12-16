@@ -16,7 +16,7 @@ public enum GameKind
 /// sent to a TV; the TV refers to a game by <see cref="Id"/> alone.
 /// </summary>
 /// <remarks>
-/// <see cref="Source"/> is null for a game the user added by hand and a launcher name ("steam", "epic", "gog") for one Lynk
+/// <see cref="Source"/> is null for a game the user added by hand and a launcher name ("steam", "epic", "gog", "rockstar") for one Lynk
 /// found; <see cref="ExternalId"/> is that launcher's own id for it. A <see cref="Hidden"/> game stays in the list but is
 /// invisible to the TV and absent from the streaming host.
 /// </remarks>

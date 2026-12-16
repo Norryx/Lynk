@@ -20,4 +20,16 @@ internal static class Distribution
         SunshineTag,
         new Uri($"https://github.com/SunshineStream/Sunshine/releases/download/{SunshineTag}/Sunshine-Windows-AMD64-installer.msi"),
         "1d7fed8beecd5889dc7ff14cf9f42d6d38f37c3066c13c6c2a5f4e91847e0ccf");
+
+    /// <summary>
+    /// ViGEmBus (BSD-3-Clause, Nefarius Software Solutions), the free virtual controller driver the streaming
+    /// host falls back to. The project is retired, so 1.22.0 is its last release. Downloaded from the
+    /// author's official GitHub release, not bundled. GitHub shows no digest for this asset: the hash was
+    /// computed from the download on 2026-12-16, and that file carried a valid Authenticode signature of
+    /// Nefarius Software Solutions e.U.
+    /// </summary>
+    public static GamepadDriverRelease PinnedGamepadDriver { get; } = new(
+        "1.22.0",
+        new Uri("https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe"),
+        "89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a");
 }

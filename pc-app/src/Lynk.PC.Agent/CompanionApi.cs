@@ -53,6 +53,7 @@ public static class CompanionApi
 {
     public const string ApiPrefix = "/api/v1";
     private const string DeviceItem = "lynk.device";
+    public const int NetworkTestBytes = 8 * 1024 * 1024;
 
     public static WebApplication Build(CompanionApiOptions o, Action<ILoggingBuilder>? configureLogging = null)
     {
@@ -215,6 +216,32 @@ public static class CompanionApi
                 StreamPairingOutcome.PinRefused => Error(422, "pin_refused", "The streaming host did not accept the PIN."),
                 _ => Error(409, "pairing_busy", "Another TV is being set up for streaming.", retryable: true),
             };
+        });
+
+        // Fixed size and one at a time: it only lets a paired TV time the link, it is not a general download.
+        var networkTest = new SemaphoreSlim(1, 1);
+        authed.MapGet("/network/test", async (HttpContext ctx, CancellationToken ct) =>
+        {
+            if (!await networkTest.WaitAsync(0, ct).ConfigureAwait(false))
+            {
+                await Error(409, "test_busy", "A network check is already running.", retryable: true).ExecuteAsync(ctx).ConfigureAwait(false);
+                return;
+            }
+            try
+            {
+                var chunk = new byte[64 * 1024];
+                Random.Shared.NextBytes(chunk);
+                ctx.Response.ContentType = "application/octet-stream";
+                ctx.Response.ContentLength = NetworkTestBytes;
+                for (var sent = 0; sent < NetworkTestBytes; sent += chunk.Length)
+                {
+                    await ctx.Response.Body.WriteAsync(chunk, ct).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                networkTest.Release();
+            }
         });
 
         authed.MapGet("/launches/{launchId}", (string launchId) =>

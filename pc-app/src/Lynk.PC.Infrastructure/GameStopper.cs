@@ -96,7 +96,8 @@ public sealed class GameStopper(
     IProcessControl processes,
     TimeSpan? politeWait = null,
     TimeSpan? forcedWait = null,
-    ILogger? logger = null) : IGameStopper
+    ILogger? logger = null,
+    GameScanners.EpicScanner? epic = null) : IGameStopper
 {
     public async Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default)
     {
@@ -133,11 +134,19 @@ public sealed class GameStopper(
 
     private Func<string, bool>? BelongsTo(GameEntry game)
     {
-        if (game.Source == "steam")
+        if (game.Source == "steam") return steam.InstallDirectory(game) is { } dir ? InFolder(dir) : null;
+
+        if (game.Source == "epic")
         {
-            if (steam.InstallDirectory(game) is not { } dir) return null;
-            var prefix = dir.TrimEnd('\\') + "\\";
-            return path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+            var folder = game.ExternalId is { } app ? (epic ?? new GameScanners.EpicScanner()).InstallDirectory(app) : null;
+            return IsGameFolder(folder) ? InFolder(folder!) : null;
+        }
+
+        // The program Lynk starts is only a starter; the game itself runs beside it.
+        if (game.Source == "rockstar")
+        {
+            var folder = Path.GetDirectoryName(game.Target);
+            return IsGameFolder(folder) ? InFolder(folder!) : null;
         }
 
         if (game.Kind == GameKind.Executable)
@@ -147,5 +156,20 @@ public sealed class GameStopper(
         }
 
         return null;
+    }
+
+    private static Func<string, bool> InFolder(string dir)
+    {
+        var prefix = dir.TrimEnd('\\') + "\\";
+        return path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Everything in the folder gets closed, so it must not be a whole drive or part of Windows.</summary>
+    private static bool IsGameFolder(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir) || !Path.IsPathFullyQualified(dir)) return false;
+        var full = Path.GetFullPath(dir).TrimEnd('\\');
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        return Path.GetDirectoryName(full) is not null && !full.StartsWith(windows, StringComparison.OrdinalIgnoreCase);
     }
 }

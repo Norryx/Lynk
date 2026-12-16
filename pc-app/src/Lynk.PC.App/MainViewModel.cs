@@ -10,6 +10,7 @@ namespace Lynk.PC.App;
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
 public sealed record DeviceItem(string Id, string Name, string PairedAt);
 public sealed record CheckItem(string Title, string Status, string Detail);
+public sealed record LinkSpeedOption(int Mbps, string Label);
 public sealed record GameItem(string Id, string Title, string Kind, string Detail, string Origin, bool Hidden, string UpdateText = "")
 {
     public string Description => (Origin.Length == 0 ? Kind : Origin + " - " + Kind)
@@ -34,7 +35,9 @@ public sealed record MainViewModelServices(
     Action OpenStreamingAdmin,
     Action<string> CopyText,
     Func<string, Task> UnpairStreamingDevice,
-    Func<Task<bool>> ScanGames);
+    Func<Task<bool>> ScanGames,
+    Func<Task<(int Mbps, bool Supported)>>? GetLinkSpeed = null,
+    Func<int, Task<string>>? ApplyLinkSpeed = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -81,6 +84,42 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RetryCommand))]
     private bool _canRetry;
+
+    public ObservableCollection<LinkSpeedOption> LinkSpeeds { get; } = [];
+    [ObservableProperty] private LinkSpeedOption? _selectedLinkSpeed;
+    [ObservableProperty] private bool _linkSpeedSupported;
+    [ObservableProperty] private string _linkSpeedText = "";
+
+    private static readonly LinkSpeedOption[] StandardLinkSpeeds =
+    [
+        new(50, "50 Mbps - slow Wi-Fi"),
+        new(100, "100 Mbps - TV with a 100 Mbit port (default)"),
+        new(1000, "1 Gbps - gigabit all the way to the TV"),
+    ];
+
+    private async Task RefreshLinkSpeedAsync()
+    {
+        if (_s.GetLinkSpeed is null) return;
+        var (mbps, supported) = await _s.GetLinkSpeed();
+        LinkSpeeds.Clear();
+        foreach (var option in StandardLinkSpeeds) LinkSpeeds.Add(option);
+        if (StandardLinkSpeeds.All(o => o.Mbps != mbps)) LinkSpeeds.Add(new LinkSpeedOption(mbps, $"{mbps} Mbps - set by hand"));
+        SelectedLinkSpeed = LinkSpeeds.First(o => o.Mbps == mbps);
+        LinkSpeedSupported = supported;
+        LinkSpeedText = supported
+            ? "Choose the slowest link between this PC and the TV. Keep the picture bitrate on the TV below about 60 % of it. Applying restarts the streaming host and ends a running stream."
+            : "The installed streaming host does not have this setting, so it cannot be changed here.";
+    }
+
+    [RelayCommand]
+    private async Task ApplyLinkSpeedAsync()
+    {
+        if (_s.ApplyLinkSpeed is null || SelectedLinkSpeed is null || !LinkSpeedSupported) return;
+        SetupMessage = "Working on it.";
+        var message = await _s.ApplyLinkSpeed(SelectedLinkSpeed.Mbps);
+        await RefreshStreamingAsync();
+        SetupMessage = message;
+    }
 
     public void Apply(HostStatusSnapshot snapshot)
     {
@@ -138,6 +177,7 @@ public sealed partial class MainViewModel : ObservableObject
         HasStreamingAction = info.ActionText is not null;
         HasStreamingAdmin = info.Status == StreamingStatus.Ready;
         if (!HasStreamingAdmin) { LoginVisible = false; LoginText = ""; }
+        else await RefreshLinkSpeedAsync();
     }
 
     [RelayCommand]
@@ -184,6 +224,7 @@ public sealed partial class MainViewModel : ObservableObject
         "steam" => "Steam",
         "epic" => "Epic Games",
         "gog" => "GOG",
+        "rockstar" => "Rockstar Games",
         var other => other,
     };
 

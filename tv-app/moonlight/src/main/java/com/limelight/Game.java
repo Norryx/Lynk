@@ -1097,6 +1097,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             setInputGrabState(false);
         }
 
+        // Lynk change (2026-12-16): end the stream as soon as the screen is closing. Android can
+        // delay onStop by many seconds; until then the stream kept running and the decoder, with no
+        // surface left to draw on, was reported as hung and crashed the app.
+        if (isFinishing() && conn != null) {
+            displayedFailureDialog = true;
+            if (attemptedConnection) {
+                decoderRenderer.prepareForStop();
+            }
+            stopConnection();
+        }
+
         super.onPause();
     }
 
@@ -2406,6 +2417,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionStatusUpdate(final int connectionStatus) {
+        LynkStreamStats.Listener statsListener = LynkStreamStats.listener;
+        if (statsListener != null) {
+            statsListener.onConnectionStatus(connectionStatus == MoonBridge.CONN_STATUS_POOR);
+        }
         runOnUiThread(new Runnable() {
             @Override
             public void run() {

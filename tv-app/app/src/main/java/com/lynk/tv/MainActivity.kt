@@ -20,6 +20,7 @@ import com.lynk.tv.ui.pairing.DiscoverScreen
 import com.lynk.tv.ui.pairing.ManualScreen
 import com.lynk.tv.ui.pairing.PairedScreen
 import com.lynk.tv.ui.pairing.PairingScreen
+import com.lynk.tv.ui.quality.QualityScreen
 import com.lynk.tv.ui.theme.LynkTheme
 import kotlinx.coroutines.launch
 
@@ -37,7 +38,9 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.streamStarts.collect { target -> streamScreen.launch(container.streamEngine.streamIntent(target)) }
+                viewModel.streamStarts.collect { target ->
+                    streamScreen.launch(container.streamEngine.streamIntent(target, viewModel.streamBitrateMbps(), viewModel.recordStream(), viewModel.videoSettings()))
+                }
             }
         }
 
@@ -63,6 +66,7 @@ class MainActivity : ComponentActivity() {
                 val pairing by viewModel.pairing.collectAsStateWithLifecycle()
                 val library by viewModel.library.collectAsStateWithLifecycle()
                 val launch by viewModel.launch.collectAsStateWithLifecycle()
+                val quality by viewModel.quality.collectAsStateWithLifecycle()
 
                 BackHandler(enabled = screen != Screen.Home) { viewModel.back() }
 
@@ -76,6 +80,17 @@ class MainActivity : ComponentActivity() {
                         onOpenGames = viewModel::openLibrary,
                         onOpenPc = viewModel::openPc,
                         onExportDiagnostics = viewModel::exportDiagnostics,
+                        onOpenQuality = viewModel::openQuality,
+                    )
+                    Screen.Quality -> QualityScreen(
+                        quality,
+                        onChoose = viewModel::chooseQuality,
+                        onCodec = viewModel::chooseCodec,
+                        onResolution = viewModel::chooseResolution,
+                        onFps = viewModel::chooseFps,
+                        onCheckAgain = viewModel::checkNetwork,
+                        onRecord = viewModel::setRecordStream,
+                        onBack = viewModel::back,
                     )
                     Screen.Discover -> DiscoverScreen(
                         state = discover,

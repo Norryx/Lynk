@@ -233,6 +233,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     @Override
     public void onInputDeviceAdded(int deviceId) {
         // Nothing happening here yet
+        com.limelight.LynkStreamStats.Listener statsListener = com.limelight.LynkStreamStats.listener;
+        if (statsListener != null) {
+            statsListener.onControllerChange("added id=" + deviceId);
+        }
     }
 
     @Override
@@ -240,6 +244,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         InputDeviceContext context = inputDeviceContexts.get(deviceId);
         if (context != null) {
             LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
+            com.limelight.LynkStreamStats.Listener statsListener = com.limelight.LynkStreamStats.listener;
+            if (statsListener != null) {
+                statsListener.onControllerChange("removed id=" + deviceId);
+            }
             releaseControllerNumber(context);
             context.destroy();
             inputDeviceContexts.remove(deviceId);
@@ -1816,6 +1824,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (context == null) {
             return true;
         }
+        com.limelight.LynkInputStats.record(android.os.SystemClock.uptimeMillis() - event.getEventTime());
 
         float lsX = 0, lsY = 0, rsX = 0, rsY = 0, rt = 0, lt = 0, hatX = 0, hatY = 0;
 
@@ -2328,6 +2337,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (context == null) {
             return true;
         }
+        com.limelight.LynkInputStats.record(android.os.SystemClock.uptimeMillis() - event.getEventTime());
 
         int keyCode = handleRemapping(context, event);
         if (keyCode < 0) {
@@ -2565,6 +2575,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (context == null) {
             return true;
         }
+        com.limelight.LynkInputStats.record(android.os.SystemClock.uptimeMillis() - event.getEventTime());
 
         int keyCode = handleRemapping(context, event);
         if (keyCode < 0) {

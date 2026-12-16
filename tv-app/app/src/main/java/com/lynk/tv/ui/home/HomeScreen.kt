@@ -38,6 +38,7 @@ import com.lynk.tv.pairing.PairedHost
 import com.lynk.tv.R
 import com.lynk.tv.host.HostSnapshot
 import com.lynk.tv.host.HostState
+import com.lynk.tv.ui.LynkButton
 import com.lynk.tv.ui.theme.LynkColors
 
 /** Test tags used by UI tests. */
@@ -58,6 +59,7 @@ fun HomeScreen(
     onOpenPc: () -> Unit,
     onExportDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenQuality: () -> Unit = {},
 ) {
     val firstCardFocus = remember { FocusRequester() }
     // The first card owns focus on launch so a remote or gamepad works immediately.
@@ -116,6 +118,9 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        Spacer(Modifier.height(32.dp))
+        LynkButton(stringResource(R.string.quality_title), onClick = onOpenQuality)
 
         if (notice != null) {
             Spacer(Modifier.height(24.dp))

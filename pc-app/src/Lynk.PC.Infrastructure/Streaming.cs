@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -21,7 +22,8 @@ public sealed record StreamingState(
     DateTimeOffset? ManagedSince = null,
     DateTimeOffset? ConfiguredAt = null,
     List<string>? AppUuids = null,
-    int SettingsRevision = 0);
+    int SettingsRevision = 0,
+    int? LinkSpeedMbps = null);
 
 public sealed class StreamingStateStore(string path)
 {
@@ -101,6 +103,50 @@ public sealed class StreamingCredentialStore(string path)
     }
 }
 
+/// <summary>
+/// Speed of the slowest link between this PC and the TV. The patched streaming host (pc-app/sunshine)
+/// sends video at 80 % of it; the official one ignores the setting.
+/// </summary>
+public static class LinkSpeed
+{
+    public const string Option = "video_link_speed_mbps";
+    public const int Default = 100;
+    public const int Min = 10;
+    public const int Max = 10000;
+
+    public static int Clamp(int mbps) => Math.Clamp(mbps, Min, Max);
+
+    /// <summary>The value in the host's configuration, or the patched host's default when it has none.</summary>
+    public static int Read(string sunshineDirectory)
+    {
+        try
+        {
+            var conf = SunshineConfigurator.ConfigPath(sunshineDirectory);
+            return File.Exists(conf) && int.TryParse(SunshineConfFile.GetOption(File.ReadAllText(conf), Option), out var mbps)
+                ? Clamp(mbps)
+                : Default;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Default;
+        }
+    }
+
+    /// <summary>True when the installed host knows the option. The patched build reports the same version as the official one.</summary>
+    public static bool IsSupported(string sunshineDirectory)
+    {
+        try
+        {
+            var exe = Path.Combine(sunshineDirectory, "sunshine.exe");
+            return File.Exists(exe) && File.ReadAllBytes(exe).AsSpan().IndexOf(Encoding.ASCII.GetBytes(Option)) >= 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}
+
 /// <summary>Minimal editor for Sunshine's <c>name = value</c> config file that keeps every other line as it was.</summary>
 public static class SunshineConfFile
 {
@@ -154,6 +200,7 @@ public enum ConfigureResult
     CredentialsFailed,
     ConfigFailed,
     RestartFailed,
+    ControllerDriverFailed,
 }
 
 /// <summary>
@@ -166,7 +213,8 @@ public sealed class SunshineConfigurator(
     string sunshineDirectory,
     Func<string, string, CancellationToken, Task<int>> setCredentials,
     Func<CancellationToken, Task<bool>> restartService,
-    ILogger? logger = null)
+    ILogger? logger = null,
+    int? linkSpeedMbps = null)
 {
     public static string ConfigPath(string sunshineDirectory) => Path.Combine(sunshineDirectory, "config", "sunshine.conf");
 
@@ -196,6 +244,8 @@ public sealed class SunshineConfigurator(
             // Put the monitor back as soon as the TV disconnects (Back, TV switched off), not only when the app is closed;
             // otherwise the PC stays at the TV's resolution until the game is quit.
             next = SunshineConfFile.SetOption(next, "dd_config_revert_on_disconnect", "enabled");
+            // Only when the user chose one, so a value edited by hand is not overwritten.
+            if (linkSpeedMbps is { } mbps) next = SunshineConfFile.SetOption(next, LinkSpeed.Option, LinkSpeed.Clamp(mbps).ToString(CultureInfo.InvariantCulture));
             var temp = conf + ".lynk-tmp";
             await File.WriteAllTextAsync(temp, next, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
             File.Move(temp, conf, overwrite: true);

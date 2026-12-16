@@ -107,6 +107,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private VideoStats activeWindowVideoStats;
     private VideoStats lastWindowVideoStats;
+    private long lynkWindowBytes;
     private VideoStats globalVideoStats;
 
     private long lastTimestampUs;
@@ -1370,6 +1371,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         lastFrameNumber = frameNumber;
+        lynkWindowBytes += decodeUnitLength;
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
@@ -1410,6 +1412,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
                 perfListener.onPerfUpdate(sb.toString());
             }
+
+            com.limelight.LynkStreamStats.Listener statsListener = com.limelight.LynkStreamStats.listener;
+            if (statsListener != null) {
+                VideoStats w = activeWindowVideoStats;
+                long elapsedMs = Math.max(1, SystemClock.uptimeMillis() - w.measurementStartTimestamp);
+                long rtt = MoonBridge.getEstimatedRttInfo();
+                statsListener.onSample(lynkWindowBytes * 8 / 1000.0 / elapsedMs, w.totalFramesReceived, w.framesLost,
+                        (int)(rtt >> 32), (int)rtt,
+                        w.totalFramesReceived == 0 ? 0 : (double)w.decoderTimeMs / w.totalFramesReceived,
+                        w.framesWithHostProcessingLatency == 0 ? 0
+                                : w.totalHostProcessingLatency / 10.0 / w.framesWithHostProcessingLatency);
+            }
+            lynkWindowBytes = 0;
 
             globalVideoStats.add(activeWindowVideoStats);
             lastWindowVideoStats.copy(activeWindowVideoStats);

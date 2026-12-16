@@ -45,6 +45,13 @@ The two apps are independently buildable and testable. Shared product documentat
 
 Phase 1 (foundations) is implemented: both apps build and test independently, the PC app shows a status window and tray icon, and the TV app shows a D-pad navigable placeholder home screen. Phase 0 hardware validation was skipped on purpose and is still pending; see [docs/phase0.md](docs/phase0.md). Nothing streams yet.
 
+## Playing smoothly
+
+- Use a network cable for both the PC and the TV, or 5 GHz Wi-Fi for the TV. 2.4 GHz gives a soft, uneven picture.
+- Start with **20 Mbps, 60 FPS** in Picture quality. 1080p and 1440p with AV1 at these values can run cleanly; raise one thing at a time.
+- A higher bitrate can lose video data when the TV has a 100 Mbit port and the PC a 1 Gbit one; the TV then warns about a slow connection. Lower the bitrate, or in Windows set the PC adapter's **Speed & Duplex** to **100 Mbps Full Duplex** (this also limits the PC's internet; set it back to **Auto Negotiation** afterwards). With the adapter at 100 Mbps, 1440p at 50 Mbps has run cleanly. 30 FPS lost more data than 60.
+- Keep the TV's system software up to date. Some TCL TVs freeze for a while after a stream; if that happens, wait and do not press the power button.
+
 ## Build and test
 
 ```text

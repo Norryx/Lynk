@@ -7,10 +7,10 @@ import java.io.File
  * `tv-app.1.log` (replacing the previous one), so at most about 2 x [maxBytes] stay on disk.
  * Each write is flushed so lines survive a crash.
  */
-class FileLogSink(private val dir: File, private val maxBytes: Long = 512 * 1024) {
+class FileLogSink(private val dir: File, private val maxBytes: Long = 512 * 1024, private val name: String = "tv-app") {
     private val lock = Any()
-    val current: File get() = File(dir, "tv-app.log")
-    private val previous: File get() = File(dir, "tv-app.1.log")
+    val current: File get() = File(dir, "$name.log")
+    private val previous: File get() = File(dir, "$name.1.log")
 
     fun write(line: String) {
         synchronized(lock) {

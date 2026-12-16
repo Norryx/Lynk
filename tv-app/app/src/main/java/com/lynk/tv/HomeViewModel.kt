@@ -14,6 +14,12 @@ import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.ArtworkDecoder
 import com.lynk.tv.library.LibraryResult
 import com.lynk.tv.library.QuitState
+import com.lynk.tv.stream.LinkType
+import com.lynk.tv.stream.QualitySettings
+import com.lynk.tv.stream.StreamQuality
+import com.lynk.tv.stream.VideoCodec
+import com.lynk.tv.stream.VideoFps
+import com.lynk.tv.stream.VideoResolution
 import com.lynk.tv.stream.StreamTarget
 import com.lynk.tv.pairing.ApiResult
 import com.lynk.tv.pairing.GameDto
@@ -49,6 +55,7 @@ sealed interface Screen {
     data class Pairing(val target: HostTarget) : Screen
     data object Paired : Screen
     data object Library : Screen
+    data object Quality : Screen
 }
 
 sealed interface LibraryUi {
@@ -56,6 +63,21 @@ sealed interface LibraryUi {
     data class Loaded(val games: List<GameDto>) : LibraryUi
     data class Problem(val kind: LibraryProblemKind) : LibraryUi
 }
+
+data class QualityUi(
+    /** Null means automatic. */
+    val chosenMbps: Int? = null,
+    val recommendedMbps: Int = 20,
+    val link: LinkType = LinkType.Unknown,
+    val measuredMbps: Int? = null,
+    val check: NetworkCheck = NetworkCheck.Idle,
+    val record: Boolean = false,
+    val codec: VideoCodec = VideoCodec.Hevc,
+    val resolution: VideoResolution = VideoResolution.FullHd,
+    val fps: VideoFps = VideoFps.Fps60,
+)
+
+enum class NetworkCheck { Idle, Running, Failed, NoPc }
 
 data class DiscoverUi(val hosts: List<DiscoveredHost> = emptyList(), val searching: Boolean = true)
 
@@ -103,6 +125,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** The stream screen to open. The activity builds its Intent; this class stays free of Android types. */
     val streamStarts = _streamStarts.receiveAsFlow()
 
+    private val _quality = MutableStateFlow(QualityUi())
+    val quality: StateFlow<QualityUi> = _quality.asStateFlow()
+    private var checkJob: Job? = null
+
     private var lastLaunched: GameDto? = null
     private var launchJob: Job? = null
     private var libraryJob: Job? = null
@@ -133,6 +159,84 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         startDiscovery()
     }
 
+    // ---- stream quality ----
+
+    fun openQuality() {
+        _notice.value = null
+        _screen.value = Screen.Quality
+        checkNetwork()
+    }
+
+    fun chooseCodec(codec: VideoCodec) {
+        viewModelScope.launch {
+            container.settings.chooseCodec(codec)
+            _quality.update { it.copy(codec = codec) }
+        }
+    }
+
+    fun chooseResolution(resolution: VideoResolution) {
+        viewModelScope.launch {
+            container.settings.chooseResolution(resolution)
+            _quality.update { it.copy(resolution = resolution) }
+        }
+    }
+
+    fun chooseFps(fps: VideoFps) {
+        viewModelScope.launch {
+            container.settings.chooseFps(fps)
+            _quality.update { it.copy(fps = fps) }
+        }
+    }
+
+    suspend fun videoSettings(): QualitySettings = container.settings.quality.first()
+
+    fun chooseQuality(mbps: Int?) {
+        viewModelScope.launch {
+            container.settings.chooseQuality(mbps)
+            _quality.update { it.copy(chosenMbps = mbps) }
+        }
+    }
+
+    fun setRecordStream(enabled: Boolean) {
+        viewModelScope.launch {
+            container.settings.setRecordStream(enabled)
+            _quality.update { it.copy(record = enabled) }
+        }
+    }
+
+    suspend fun recordStream(): Boolean = container.settings.recordStream.first()
+
+    /** Times a download from the PC and remembers the result for this kind of connection. */
+    fun checkNetwork() {
+        checkJob?.cancel()
+        checkJob = viewModelScope.launch {
+            val link = container.networkLink()
+            suspend fun show(check: NetworkCheck) {
+                val stored = container.settings.quality.first()
+                val measured = stored.measuredMbps.takeIf { stored.measuredOn == link }
+                _quality.value = QualityUi(
+                    stored.chosenMbps, StreamQuality.recommend(link, measured), link, measured, check,
+                    container.settings.recordStream.first(),
+                    stored.codec,
+                    stored.resolution,
+                    stored.fps,
+                )
+            }
+            show(NetworkCheck.Running)
+            val paired = container.pairedHost.load() ?: return@launch show(NetworkCheck.NoPc)
+            val (host, credential) = paired
+            val api = apiFor(host)
+            val best = StreamQuality.bestSpeed { (api.networkTest(credential) as? ApiResult.Ok)?.value }
+            if (best == null) return@launch show(NetworkCheck.Failed)
+            container.settings.saveMeasurement(best.toInt(), link)
+            show(NetworkCheck.Idle)
+        }
+    }
+
+    /** The bitrate for a stream that starts now. Reads stored values only, so starting a game does not wait for a test. */
+    suspend fun streamBitrateMbps(): Int =
+        StreamQuality.bitrateMbps(container.settings.quality.first(), container.networkLink())
+
     fun openManual() {
         stopDiscovery()
         _manual.value = ManualUi()
@@ -151,11 +255,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 is LaunchUi.Streaming -> Unit
                 else -> backToLibrary()
             }
-            Screen.Discover, Screen.Paired -> goHome()
+            Screen.Discover, Screen.Paired, Screen.Quality -> goHome()
         }
     }
 
     private fun goHome() {
+        checkJob?.cancel()
         launchJob?.cancel()
         libraryJob?.cancel()
         _launch.value = LaunchUi.Idle

@@ -21,16 +21,17 @@ public enum StreamingStatus
 
 public sealed record StreamingInfo(StreamingStatus Status, string Message, string? ActionText);
 
-public enum ElevatedSetupOutcome { Done, Cancelled, Failed }
+public enum ElevatedSetupOutcome { Done, Cancelled, Failed, ControllerDriverFailed }
 
 /// <summary>
 /// Owns the streaming host (Sunshine) on behalf of Lynk: ownership marker, the account Lynk creates for
 /// its local API, the single elevated setup step, and keeping its app list in step with the game catalog.
 /// </summary>
-public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, ILogger<StreamingHost>? logger = null)
+public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, ILogger<StreamingHost>? logger = null,
+    GamepadDriverInstaller? gamepadDriver = null)
 {
     /// <summary>Raise when the elevated step gains a setting, so already configured PCs are offered the update once.</summary>
-    public const int CurrentSettingsRevision = 3;
+    public const int CurrentSettingsRevision = 4;
 
     public const string ElevatedArgument = "--configure-streaming";
 
@@ -57,7 +58,7 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         if (SettingsOutdated)
         {
             return new StreamingInfo(StreamingStatus.NeedsSetup,
-                "Lynk has an update for the streaming setup (your monitor returns to its normal size as soon as the TV disconnects). Windows will ask for administrator approval.", "Apply update");
+                "Lynk has an update for the streaming setup: it adds the controller driver, so a gamepad connected to the TV works in games. Windows will ask for administrator approval.", "Apply update");
         }
 
         using var client = CreateClient(sunshine);
@@ -111,6 +112,30 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         return password is null ? null : (StreamingCredentialStore.UserName, password);
     }
 
+    /// <summary>The link speed in effect and whether the installed host can use it.</summary>
+    public (int Mbps, bool Supported) GetLinkSpeed()
+    {
+        var dir = detect().InstallDirectory;
+        return dir is null ? (LinkSpeed.Default, false) : (LinkSpeed.Read(dir), LinkSpeed.IsSupported(dir));
+    }
+
+    /// <summary>
+    /// Saves the chosen speed and runs the administrator step, which writes it to the host's configuration
+    /// and restarts the host. When that does not happen, the previous choice is kept.
+    /// </summary>
+    public async Task<ElevatedSetupOutcome> ApplyLinkSpeedAsync(int mbps, Func<Task<ElevatedSetupOutcome>> runSetup)
+    {
+        var previous = _state.Load().LinkSpeedMbps;
+        _state.Update(s => s with { LinkSpeedMbps = LinkSpeed.Clamp(mbps) });
+        var outcome = await runSetup().ConfigureAwait(false);
+        // The driver step is separate and runs before the configuration, which did succeed in that case.
+        if (outcome is not (ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed))
+        {
+            _state.Update(s => s with { LinkSpeedMbps = previous });
+        }
+        return outcome;
+    }
+
     /// <summary>Records that Lynk owns the host: it installed it, or the user explicitly handed it over.</summary>
     public void MarkManaged() => _state.Update(s => s.Managed ? s : s with { Managed = true, ManagedSince = DateTimeOffset.UtcNow });
 
@@ -139,7 +164,12 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             }) ?? throw new InvalidOperationException("Setup did not start.");
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
             logger?.LogInformation("Streaming setup finished with code {Code}", process.ExitCode);
-            return process.ExitCode == (int)ConfigureResult.Ok ? ElevatedSetupOutcome.Done : ElevatedSetupOutcome.Failed;
+            return (ConfigureResult)process.ExitCode switch
+            {
+                ConfigureResult.Ok => ElevatedSetupOutcome.Done,
+                ConfigureResult.ControllerDriverFailed => ElevatedSetupOutcome.ControllerDriverFailed,
+                _ => ElevatedSetupOutcome.Failed,
+            };
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -157,11 +187,15 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         var sunshine = detect();
         if (!sunshine.Installed || sunshine.InstallDirectory is null) return (int)ConfigureResult.SunshineMissing;
 
+        // Before the service restart below, so the host finds the driver when it comes back. A failure does
+        // not block the rest of the setup: streaming works without it, only the gamepad does not.
+        var driverReady = gamepadDriver is null || await gamepadDriver.EnsureInstalledAsync(ct).ConfigureAwait(false);
+
         var password = _credentials.LoadOrCreatePassword();
         var dir = sunshine.InstallDirectory;
         var result = await new SunshineConfigurator(dir,
             (user, pass, token) => SunshineConfigurator.RunCredentialsCommandAsync(dir, user, pass, token),
-            SunshineConfigurator.RestartServiceAsync, logger)
+            SunshineConfigurator.RestartServiceAsync, logger, _state.Load().LinkSpeedMbps)
             .ConfigureAsync(StreamingCredentialStore.UserName, password, ct).ConfigureAwait(false);
 
         if (result != ConfigureResult.Ok) return (int)result;
@@ -173,8 +207,10 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         Directory.CreateDirectory(Path.GetDirectoryName(paths.StreamingHostCertFile)!);
         File.Copy(SunshineClient.HostCertificatePath(dir), paths.StreamingHostCertFile, overwrite: true);
 
-        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = CurrentSettingsRevision });
-        return (int)ConfigureResult.Ok;
+        // Without the driver the revision stays behind, so the update is offered again.
+        var revision = driverReady ? CurrentSettingsRevision : CurrentSettingsRevision - 1;
+        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = revision });
+        return (int)(driverReady ? ConfigureResult.Ok : ConfigureResult.ControllerDriverFailed);
     }
 
     /// <summary>Brings the host's app list in line with the catalog. Safe to call often; calls are serialized.</summary>

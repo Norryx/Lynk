@@ -22,6 +22,17 @@
         <requestFocus />
     </com.limelight.ui.StreamView>
 
+    <!-- Lynk change (2026-12-16), after moonlight-android pull request 1638: with only the video layer on
+         screen, the composer of TCL/MediaTek TVs can queue frames until the TV freezes. This 1px view
+         keeps the app's own layer above the video. -->
+    <View
+        android:id="@+id/uiLayerKeepAlive"
+        android:layout_width="1px"
+        android:layout_height="1px"
+        android:layout_gravity="top|start"
+        android:importantForAccessibility="no"
+        tools:ignore="PxUsage" />
+
     <TextView
         android:id="@+id/performanceOverlay"
         android:layout_width="wrap_content"

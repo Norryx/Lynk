@@ -120,6 +120,35 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
             }
         }
 
+    /**
+     * Downloads the PC's test data and returns the speed in Mbit/s. Timing starts at the first byte, so connection
+     * setup does not count against the link.
+     */
+    suspend fun networkTest(credential: String): ApiResult<Double> =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder().url(urlOf(listOf("network", "test"))).header("Authorization", "Bearer $credential").build()
+                mediumCall.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use ApiResult.Http(response.code, null, false)
+                    val stream = response.body.byteStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var bytes = 0L
+                    var start = 0L
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        if (start == 0L) start = System.nanoTime() else bytes += read
+                    }
+                    val seconds = (System.nanoTime() - start) / 1e9
+                    if (bytes == 0L || seconds <= 0) ApiResult.Http(502, "bad_response", false) else ApiResult.Ok(bytes * 8 / seconds / 1e6)
+                }
+            } catch (e: SSLException) {
+                ApiResult.Identity(e)
+            } catch (e: IOException) {
+                ApiResult.Network(e)
+            }
+        }
+
     /** Starts a game by id. There is deliberately no body: the PC decides what runs. */
     suspend fun launch(credential: String, gameId: String): ApiResult<LaunchDto> =
         post(listOf("games", gameId, "launch"), null, credential) { json.decodeFromString<LaunchDto>(it) }

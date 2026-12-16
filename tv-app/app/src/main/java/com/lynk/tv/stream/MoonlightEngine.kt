@@ -25,7 +25,7 @@ import org.xmlpull.v1.XmlPullParserException
  * [StreamEngine] on top of the Moonlight module (pairing, host info, quit) plus the one place that builds the
  * Intent for its stream activity. Everything blocking runs off the main thread.
  */
-class MoonlightEngine(private val context: Context) : StreamEngine {
+class MoonlightEngine(private val context: Context, private val recorder: StreamRecorder) : StreamEngine {
     private fun crypto() = PlatformBinding.getCryptoProvider(context)
     private fun uniqueId() = IdentityManager(context).uniqueId
 
@@ -95,11 +95,18 @@ class MoonlightEngine(private val context: Context) : StreamEngine {
         listOf("client.crt", "client.key", "uniqueid").forEach { File(context.filesDir, it).delete() }
     }
 
-    /** Streams at 1080p60, which the TV decodes in hardware, then returns the Intent that starts the stream screen. */
-    fun streamIntent(target: StreamTarget): Intent {
+    /** Streams with the chosen size, frame rate, codec and bitrate, then returns the Intent that starts the stream screen. */
+    fun streamIntent(target: StreamTarget, bitrateMbps: Int, record: Boolean, video: QualitySettings): Intent {
+        recorder.start(record, bitrateMbps, currentLink(context), video)
         PreferenceManager.getDefaultSharedPreferences(context).edit()
-            .putString("list_resolution", "1920x1080")
-            .putString("list_fps", "60")
+            .putString("list_resolution", video.resolution.moonlightValue)
+            .putString("video_format", video.codec.moonlightValue)
+            .putString("list_fps", video.fps.value.toString())
+            // A trial of "balanced" did not help and may still be stored; go back to the default.
+            .remove("frame_pacing")
+            // Otherwise holding Start turns the gamepad into a mouse, and games use Start.
+            .putBoolean("checkbox_mouse_emulation", false)
+            .putInt("seekbar_bitrate_kbps", bitrateMbps * 1000)
             .apply()
         return Intent(context, Game::class.java).apply {
             putExtra(Game.EXTRA_HOST, target.address)

@@ -367,6 +367,8 @@ Exit criteria:
 - 4K/60 FPS profiles.
 - Remote streaming only as a separate security/networking project.
 
+The screen mockups are broken into work slices for phases 4 to 6 in [docs/ui-phases.md](docs/ui-phases.md).
+
 ## 13. MVP exclusions
 
 Do not build yet:
