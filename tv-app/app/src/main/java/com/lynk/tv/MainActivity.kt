@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
                                         onQuitGame = viewModel::quitGame,
                                         onLeaveRunning = viewModel::leaveGameRunning,
                                         onQuitRunning = viewModel::quitRunningAndRetry,
+                                        onSleep = viewModel::sleepPc,
+                                        canWake = paired?.wakeMac != null,
                                     )
                                 }
                             Screen.Wake -> paired?.let {

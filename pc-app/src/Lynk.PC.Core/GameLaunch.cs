@@ -65,6 +65,12 @@ public sealed class LaunchService
 
     public event EventHandler<LaunchStatus>? Changed;
 
+    /// <summary>True while a launch this service began is still starting.</summary>
+    public bool IsLaunching
+    {
+        get { lock (_lock) return _launches.Any(l => l.State == LaunchState.Launching); }
+    }
+
     public LaunchStatus? Get(string launchId)
     {
         lock (_lock)

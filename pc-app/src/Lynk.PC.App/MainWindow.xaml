@@ -244,6 +244,8 @@
                         <StackPanel>
                             <CheckBox Content="{l:T StartWithWindows}" IsChecked="{Binding StartWithWindows}" FontWeight="SemiBold" />
                             <TextBlock Text="{l:T StartWithWindowsHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <CheckBox Content="{l:T AllowTvSleep}" IsChecked="{Binding AllowTvSleep}" FontWeight="SemiBold" Margin="0,16,0,0" />
+                            <TextBlock Text="{l:T AllowTvSleepHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
                             <TextBlock Text="{Binding PowerMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>

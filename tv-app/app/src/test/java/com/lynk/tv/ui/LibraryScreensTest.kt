@@ -41,6 +41,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w960dp-h540dp-xhdpi")
 class LibraryScreensTest {
+    @Test
+    fun the_sleep_offer_never_starts_on_sleep() {
+        var slept = 0
+        rule.setContent {
+            LynkTheme { LaunchScreen(LaunchUi.OfferSleep("Hades"), {}, {}, {}, onSleep = { slept++ }) }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(LibraryTags.KeepAwake).assertIsFocused()
+        rule.onNodeWithTag(LibraryTags.Sleep).assertExists()
+        assertEquals(0, slept)
+    }
+
     @get:Rule
     val rule = createComposeRule()
 

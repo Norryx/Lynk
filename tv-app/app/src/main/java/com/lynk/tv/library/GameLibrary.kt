@@ -53,6 +53,8 @@ enum class QuitState {
     Failed,
 }
 
+enum class SleepState { Asking, Sending, Failed, Busy }
+
 sealed interface LaunchUi {
     data object Idle : LaunchUi
     /** [waitingForExit]: the PC is still busy with the game's last run, which has to end first. */
@@ -72,6 +74,9 @@ sealed interface LaunchUi {
      * [waitingToStart] while the PC has not started the update yet, [paused] when the launcher paused the download.
      */
     data class Updating(val title: String, val progress: Int?, val paused: Boolean, val waitingToStart: Boolean) : LaunchUi
+
+    /** The game was closed and the PC allows it: ask whether it should sleep now. */
+    data class OfferSleep(val title: String, val state: SleepState = SleepState.Asking) : LaunchUi
 
     /** The PC no longer recognises this TV. */
     data object Unauthorized : LaunchUi

@@ -48,7 +48,8 @@ public sealed record MainViewModelServices(
     Func<string, Task>? ChangeLanguage = null,
     Func<GameEntry, ImageSource?>? Thumbnail = null,
     Func<bool>? StartsWithWindows = null,
-    Action<bool>? SetStartsWithWindows = null);
+    Action<bool>? SetStartsWithWindows = null,
+    Func<bool, Task>? SetAllowTvSleep = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -67,6 +68,35 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshDevices();
         RefreshGames();
         _startWithWindows = ReadStartup();
+        _allowTvSleep = settings.AllowTvSleep;
+    }
+
+    private bool _allowTvSleep;
+
+    public bool AllowTvSleep
+    {
+        get => _allowTvSleep;
+        set
+        {
+            if (value == _allowTvSleep) return;
+            _ = SaveAllowTvSleepAsync(value);
+        }
+    }
+
+    private async Task SaveAllowTvSleepAsync(bool value)
+    {
+        try
+        {
+            if (_s.SetAllowTvSleep is { } save) await save(value);
+            _allowTvSleep = value;
+            PowerMessage = "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            PowerMessage = Texts.Get("SettingFailed", ex.Message);
+        }
+        // Also after a failure, so the box shows what is really saved.
+        OnPropertyChanged(nameof(AllowTvSleep));
     }
 
     private readonly Dictionary<string, ImageSource> _pictures = [];

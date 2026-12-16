@@ -54,6 +54,7 @@ import com.lynk.tv.R
 import com.lynk.tv.library.LaunchProblem
 import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.QuitState
+import com.lynk.tv.library.SleepState
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.ui.LynkButton
 import com.lynk.tv.ui.RequestFocusWhenChanged
@@ -67,6 +68,8 @@ object LibraryTags {
     const val QuitGame = "stream_quit_game"
     const val LeaveRunning = "stream_leave_running"
     const val QuitRunning = "stream_quit_running"
+    const val KeepAwake = "sleep_keep_awake"
+    const val Sleep = "sleep_now"
     const val UpdateProgress = "update_progress"
     const val Artwork = "game_artwork"
     const val HeroTitle = "hero_title"
@@ -331,6 +334,9 @@ fun LaunchScreen(
     onQuitGame: () -> Unit = {},
     onLeaveRunning: () -> Unit = {},
     onQuitRunning: () -> Unit = {},
+    onSleep: () -> Unit = {},
+    /** Whether the TV has learned how to wake the PC again. */
+    canWake: Boolean = true,
 ) {
     val primary = remember { FocusRequester() }
     RequestFocusWhenChanged(state, primary)
@@ -363,6 +369,23 @@ fun LaunchScreen(
                             onQuitGame, Modifier.testTag(LibraryTags.QuitGame),
                         )
                     }
+                }
+            }
+        }
+        is LaunchUi.OfferSleep -> Page(stringResource(R.string.sleep_title)) {
+            Body(stringResource(R.string.sleep_body, state.title), Modifier.width(900.dp))
+            if (!canWake) Body(stringResource(R.string.sleep_cannot_wake), Modifier.width(900.dp), LynkColors.StatusProgress)
+            when (state.state) {
+                SleepState.Sending -> Body(stringResource(R.string.sleep_sending))
+                SleepState.Failed -> Body(stringResource(R.string.sleep_failed), Modifier.width(900.dp), LynkColors.StatusError)
+                SleepState.Busy -> Body(stringResource(R.string.sleep_busy), Modifier.width(900.dp), LynkColors.StatusError)
+                SleepState.Asking -> Unit
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                // Keeping it on has focus, so a repeated OK after "Quit game" cannot put the PC to sleep.
+                LynkButton(stringResource(R.string.sleep_keep), onBackToLibrary, Modifier.focusRequester(primary).testTag(LibraryTags.KeepAwake))
+                if (state.state != SleepState.Sending) {
+                    LynkButton(stringResource(R.string.sleep_now), onSleep, Modifier.testTag(LibraryTags.Sleep))
                 }
             }
         }

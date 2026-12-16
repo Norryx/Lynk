@@ -371,5 +371,11 @@ public static class Texts
             "Diagnostická data zůstávají v počítači, dokud soubor sami nepředáte dál."),
         ["CloseForm"] = ("Close",
             "Zavřít"),
+        ["AllowTvSleep"] = ("Allow the TV to put this PC to sleep",
+            "Povolit televizi uspat tento počítač"),
+        ["AllowTvSleepHelp"] = ("After you close a game, the TV offers to put the PC to sleep. Never while a TV is streaming or a game is starting. Unsaved work in other programs stays open in memory, as with any sleep.",
+            "Po zavření hry televize nabídne uspání počítače. Nikdy během přenosu ani při spouštění hry. Rozdělaná práce v ostatních programech zůstane v paměti jako při běžném uspání."),
+        ["SettingFailed"] = ("Could not save the setting: {0}",
+            "Nastavení se nepodařilo uložit: {0}"),
     };
 }

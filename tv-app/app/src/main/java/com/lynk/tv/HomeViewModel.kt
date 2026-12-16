@@ -14,6 +14,7 @@ import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.ArtworkDecoder
 import com.lynk.tv.library.LibraryResult
 import com.lynk.tv.library.QuitState
+import com.lynk.tv.library.SleepState
 import com.lynk.tv.host.HostState
 import com.lynk.tv.wake.WakeFlow
 import com.lynk.tv.wake.WakeOnLan
@@ -99,7 +100,7 @@ data class DiscoverUi(val hosts: List<DiscoveredHost> = emptyList(), val searchi
 enum class ManualError { Invalid, Unreachable, NotLynk }
 data class ManualUi(val busy: Boolean = false, val error: ManualError? = null)
 
-enum class Notice { Unpaired, IdentityChanged }
+enum class Notice { Unpaired, IdentityChanged, Sleeping }
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _host = MutableStateFlow(HostSnapshot.Initial)
@@ -307,6 +308,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 // Back on the question is the harmless answer: the game keeps running.
                 is LaunchUi.Ended -> leaveGameRunning()
                 is LaunchUi.Streaming -> Unit
+                // Back means no.
+                is LaunchUi.OfferSleep -> backToLibrary()
                 else -> backToLibrary()
             }
             Screen.Discover, Screen.Paired, Screen.Wake, Screen.Readiness -> goHome()
@@ -495,8 +498,37 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     _launch.value = LaunchUi.Ended(ended.title, QuitState.Failed)
                     return@collect
                 }
+                if (state is LaunchUi.Idle && sleepAllowed(host, credential)) {
+                    _launch.value = LaunchUi.OfferSleep(ended.title)
+                    return@collect
+                }
                 _launch.value = state
                 if (state is LaunchUi.Idle) loadLibrary()
+            }
+        }
+    }
+
+    private suspend fun sleepAllowed(host: PairedHost, credential: String): Boolean =
+        (apiFor(host).hostStatus(credential) as? ApiResult.Ok)?.value?.sleepAllowed == true
+
+    /** The only thing that ever asks the PC to sleep: the user choosing it on the offer after closing a game. */
+    fun sleepPc() {
+        val offer = _launch.value as? LaunchUi.OfferSleep ?: return
+        if (offer.state == SleepState.Sending) return
+        launchJob?.cancel()
+        launchJob = viewModelScope.launch {
+            val (host, credential) = container.pairedHost.load() ?: return@launch onUnpaired()
+            _launch.value = offer.copy(state = SleepState.Sending)
+            when (val r = apiFor(host).sleep(credential)) {
+                is ApiResult.Ok -> {
+                    AppLog.i("sleep", "The PC is going to sleep")
+                    goHome()
+                    _notice.value = Notice.Sleeping
+                }
+                is ApiResult.Http ->
+                    if (r.status == 401) onUnpaired()
+                    else _launch.value = offer.copy(state = if (r.status == 409) SleepState.Busy else SleepState.Failed)
+                else -> _launch.value = offer.copy(state = SleepState.Failed)
             }
         }
     }

@@ -95,6 +95,39 @@ public class CompanionApiTests
     }
 
     [Fact]
+    public async Task Sleep_needs_a_paired_tv_the_permission_and_an_idle_pc()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        f.Running();
+        f.SleepAllowed = true;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await f.Http.PostAsync("/api/v1/host/sleep", null)).StatusCode);
+
+        var credential = await new ApiFixture.TvSession(f).PairFullyAsync();
+        async Task<HttpStatusCode> Ask()
+        {
+            var request = f.Authed("/api/v1/host/sleep", credential);
+            request.Method = HttpMethod.Post;
+            return (await f.Http.SendAsync(request)).StatusCode;
+        }
+
+        f.SleepAllowed = false;
+        Assert.Equal(HttpStatusCode.Forbidden, await Ask());
+        f.SleepAllowed = true;
+        f.SleepBusy = true;
+        Assert.Equal(HttpStatusCode.Conflict, await Ask());
+        Assert.Equal(0, f.Slept);
+        f.SleepBusy = false;
+        Assert.Equal(HttpStatusCode.Accepted, await Ask());
+        await f.Sleep.Pending;
+        Assert.Equal(1, f.Slept);
+
+        var status = await Json(await f.Http.SendAsync(f.Authed("/api/v1/host/status", credential)));
+        Assert.True(status.GetProperty("sleepAllowed").GetBoolean());
+        var health = await Json(await f.Http.GetAsync("/api/v1/health"));
+        Assert.False(health.TryGetProperty("sleepAllowed", out _));
+    }
+
+    [Fact]
     public async Task Screen_size_is_sent_to_a_paired_tv_only()
     {
         await using var f = await ApiFixture.StartAsync();

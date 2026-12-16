@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.4.8
+  version: 0.4.9
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -121,6 +121,7 @@ components:
         sunshineReady: { type: boolean }
         activeSessionId: { type: [string, "null"] }
         maxVideoHeight: { type: integer, enum: [1080, 1440, 2160], description: "Only on `GET /host/status`: the largest 16:9 picture the PC screen can switch to. The TV does not offer larger ones. Absent when the PC cannot tell. Added in 0.4.8." }
+        sleepAllowed: { type: boolean, description: "Only on `GET /host/status`: whether the PC's owner lets a TV put it to sleep. Added in 0.4.9." }
     Game:
       type: object
       required: [id, title, launchable]
@@ -336,6 +337,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HostStatus" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /host/sleep:
+    post:
+      summary: Put the PC to sleep (authenticated). Added in 0.4.9.
+      description: >
+        Only when the PC's owner has turned the permission on (off by default). The PC answers first and sleeps about
+        two seconds later, and only if it is still allowed and idle then. No request body is read.
+      responses:
+        "202":
+          description: The PC is about to sleep
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [sleeping] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: "`sleep_not_allowed`: the permission is off on the PC"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "409":
+          description: "`host_busy` (retryable): a game is starting or a TV is streaming"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /host/wake:
     get:
       summary: What the TV needs to wake this PC (authenticated). Added in 0.4.5.

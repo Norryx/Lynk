@@ -127,7 +127,13 @@ fun HomeScreen(
         if (notice != null) {
             Spacer(Modifier.height(24.dp))
             Text(
-                stringResource(if (notice == Notice.Unpaired) R.string.notice_unpaired else R.string.notice_identity),
+                stringResource(
+                    when (notice) {
+                        Notice.Unpaired -> R.string.notice_unpaired
+                        Notice.IdentityChanged -> R.string.notice_identity
+                        Notice.Sleeping -> R.string.notice_sleeping
+                    },
+                ),
                 fontSize = 20.sp, color = LynkColors.StatusProgress,
             )
         }

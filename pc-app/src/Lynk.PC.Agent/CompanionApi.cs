@@ -21,7 +21,8 @@ public sealed record HostStatusDto(
     string ApiVersion,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SunshineReady,
     string? ActiveSessionId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxVideoHeight = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxVideoHeight = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SleepAllowed = null);
 
 public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash);
 public sealed record PairingRevealDto(string? TvNonce);
@@ -46,7 +47,8 @@ public sealed record CompanionApiOptions(
     int Port = ApiDefaults.Port,
     Func<IPAddress?, WakeTarget?>? Wake = null,
     IGameControllerSupport? Controllers = null,
-    Func<int?>? MaxVideoHeight = null);
+    Func<int?>? MaxVideoHeight = null,
+    PcSleep? Sleep = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -143,7 +145,16 @@ public static class CompanionApi
             return await next(ctx);
         });
 
-        authed.MapGet("/host/status", () => Results.Json(Status() with { MaxVideoHeight = o.MaxVideoHeight?.Invoke() }));
+        authed.MapGet("/host/status", () => Results.Json(
+            Status() with { MaxVideoHeight = o.MaxVideoHeight?.Invoke(), SleepAllowed = o.Sleep?.Allowed }));
+
+        // No body: there is nothing to choose. The permission is set on the PC only.
+        authed.MapPost("/host/sleep", () => (o.Sleep?.Request() ?? SleepOutcome.NotAllowed) switch
+        {
+            SleepOutcome.Accepted => Results.Json(new { status = "sleeping" }, statusCode: StatusCodes.Status202Accepted),
+            SleepOutcome.Busy => Error(409, "host_busy", "A game is starting or a TV is streaming.", retryable: true),
+            _ => Error(403, "sleep_not_allowed", "Putting the PC to sleep from a TV is turned off on the PC."),
+        });
 
         // Only for a paired TV: /health and /host/status must not carry the hardware address.
         authed.MapGet("/host/wake", (HttpContext ctx) =>

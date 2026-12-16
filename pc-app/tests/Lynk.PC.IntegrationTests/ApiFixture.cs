@@ -119,6 +119,11 @@ internal sealed class ApiFixture : IAsyncDisposable
     public FakeStopper Stopper { get; } = new();
     public FakeControllers Controllers { get; } = new();
     public int? MaxVideoHeight { get; set; }
+    public bool SleepAllowed { get; set; }
+    public bool SleepBusy { get; set; }
+    /// <summary>Counts instead of sleeping: a test must never suspend the PC.</summary>
+    public int Slept { get; private set; }
+    public PcSleep Sleep { get; private set; } = null!;
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -132,10 +137,11 @@ internal sealed class ApiFixture : IAsyncDisposable
         Pairing = new PairingService(Fingerprint, Devices, Time, options);
         Games = new GameCatalog(GameStore, _ => true);
         Launches = new LaunchService(Games, Launcher, () => Lifecycle.Current.State, timeout: TimeSpan.FromSeconds(5));
+        Sleep = new PcSleep(() => SleepAllowed, () => SleepBusy, () => Slept++, _ => Task.CompletedTask);
         _app = CompanionApi.Build(new CompanionApiOptions(
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
-            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers, MaxVideoHeight: () => MaxVideoHeight));
+            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers, MaxVideoHeight: () => MaxVideoHeight, Sleep: Sleep));
 
         var handler = new HttpClientHandler
         {

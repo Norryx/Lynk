@@ -18,4 +18,7 @@ public sealed record AppSettings
 
     /// <summary>"cs" or "en"; empty follows Windows.</summary>
     public string Language { get; init; } = "";
+
+    /// <summary>Whether a paired TV may put this PC to sleep. Off unless the user turns it on.</summary>
+    public bool AllowTvSleep { get; init; }
 }

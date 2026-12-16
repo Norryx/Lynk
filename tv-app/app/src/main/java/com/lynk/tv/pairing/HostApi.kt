@@ -28,6 +28,8 @@ data class HostStatusDto(
     val activeSessionId: String? = null,
     /** Largest picture height the PC screen can switch to, null when unknown (contract 0.4.8). */
     val maxVideoHeight: Int? = null,
+    /** The PC's owner lets a paired TV put it to sleep (contract 0.4.9). */
+    val sleepAllowed: Boolean? = null,
 )
 
 @Serializable
@@ -111,6 +113,10 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     /** What to send to wake this PC later (contract 0.4.5). */
     suspend fun wake(credential: String): ApiResult<WakeDto> =
         get(listOf("host", "wake"), credential) { json.decodeFromString<WakeDto>(it) }
+
+    /** Puts the PC to sleep; refused unless the PC's owner allows it and nothing is running (contract 0.4.9). */
+    suspend fun sleep(credential: String): ApiResult<Unit> =
+        post(listOf("host", "sleep"), null, credential) { }
 
     suspend fun games(credential: String): ApiResult<List<GameDto>> =
         get(listOf("games"), credential) { json.decodeFromString<GamesDto>(it).items }

@@ -59,3 +59,33 @@ public sealed class StartupAndReadinessTests
     public void Waking_needs_an_adapter_and_starting_with_windows(string? mac, bool starts, CheckStatus expected)
         => Assert.Equal(expected, Check("wake", wake: new WakeFacts(mac, starts))!.Status);
 }
+
+public sealed class StreamingNowTests : IDisposable
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("lynk-log").FullName;
+
+    private bool Active(string log)
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "config"));
+        File.WriteAllText(Path.Combine(_directory, "config", "sunshine.log"), log);
+        return new StreamConnections(() => _directory).Active();
+    }
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [Fact]
+    public void A_stream_is_active_until_every_client_has_left()
+    {
+        const string connected = "[t]: Info: CLIENT CONNECTED\n";
+        const string left = "[t]: Info: CLIENT DISCONNECTED\n";
+        Assert.False(Active(""));
+        Assert.True(Active(connected));
+        Assert.False(Active(connected + left));
+        Assert.True(Active(connected + connected + left));
+        // Seen on a real host: a session that ended without a "disconnected" line.
+        const string session = "[t]: Info: New streaming session started [active sessions: 1]\n";
+        Assert.False(Active(session + connected + session + connected + left));
+        Assert.True(Active(session + connected + session + connected));
+        Assert.False(new StreamConnections(() => null).Active());
+    }
+}

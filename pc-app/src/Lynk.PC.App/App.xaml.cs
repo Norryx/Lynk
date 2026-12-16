@@ -123,7 +123,7 @@ public partial class App : Application
                 text => Clipboard.SetText(text),
                 UnpairStreamingDeviceAsync, ScanGamesAsync,
                 () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync, ChangeLanguageAsync,
-                LoadThumbnail, () => _startup.IsEnabled, _startup.Set);
+                LoadThumbnail, () => _startup.IsEnabled, _startup.Set, SetAllowTvSleepAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() =>
             {
@@ -222,7 +222,8 @@ public partial class App : Application
                         windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
                     local => NetworkInfo.WakeTargetFor(local),
                     _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>()),
-                    DisplayModes.MaxVideoHeight),
+                    DisplayModes.MaxVideoHeight,
+                    CreateSleep()),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
@@ -238,6 +239,21 @@ public partial class App : Application
             _lifecycle.TryApply(new HostEvent.Failed("agent_start_failed",
                 Texts.Get("ApiFailed", ApiDefaults.Port)));
         }
+    }
+
+    private PcSleep CreateSleep()
+    {
+        var connections = new StreamConnections(() => SunshineDetector.Detect().InstallDirectory);
+        return new PcSleep(() => _settings.AllowTvSleep,
+            () => _lifecycle.Current.State == HostState.Streaming || _launches!.IsLaunching || connections.Active(),
+            () => WindowsSleep.Suspend(_log));
+    }
+
+    private async Task SetAllowTvSleepAsync(bool allow)
+    {
+        var next = _settings with { AllowTvSleep = allow };
+        await new JsonSettingsStore(_paths.SettingsFile, _loggerFactory!.CreateLogger<JsonSettingsStore>()).SaveAsync(next);
+        _settings = next;
     }
 
     private async Task<string> ExportDiagnosticsAsync()
