@@ -1,6 +1,7 @@
 <Application ThemeMode="Dark" x:Class="Lynk.PC.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Lynk.PC.App"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
     
@@ -20,6 +21,99 @@
             <Setter Property="Padding" Value="16" />
         </Style>
 
+        <SolidColorBrush x:Key="LynkOk" Color="#34D399" />
+        <SolidColorBrush x:Key="LynkOkBack" Color="#10302A" />
+        <SolidColorBrush x:Key="LynkWarning" Color="#FBBF24" />
+        <SolidColorBrush x:Key="LynkProblem" Color="#F87171" />
+
+        <Style x:Key="AccentCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Background" Value="{StaticResource LynkSelected}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LynkAccent}" />
+        </Style>
+        <Style x:Key="CodeBox" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource LynkBackground}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LynkCardBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="18,8" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="Muted" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource LynkMuted}" />
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource LynkMuted}" />
+        </Style>
+
+        <!-- Content is a level name. The symbol differs in shape, so the state never depends on colour alone. -->
+        <Style x:Key="LevelSymbol" TargetType="ContentControl">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <TextBlock x:Name="Symbol" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE7BA;"
+                                   FontSize="{TemplateBinding FontSize}" Foreground="{StaticResource LynkWarning}" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Content" Value="Ok">
+                                <Setter TargetName="Symbol" Property="Text" Value="&#xE930;" />
+                                <Setter TargetName="Symbol" Property="Foreground" Value="{StaticResource LynkOk}" />
+                            </Trigger>
+                            <Trigger Property="Content" Value="Problem">
+                                <Setter TargetName="Symbol" Property="Text" Value="&#xEA39;" />
+                                <Setter TargetName="Symbol" Property="Foreground" Value="{StaticResource LynkProblem}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Solid fills with a ring all round on keyboard focus. -->
+        <Style x:Key="PillButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource LynkOkBack}" />
+            <Setter Property="Foreground" Value="{StaticResource LynkOk}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Body" CornerRadius="8" BorderThickness="2" BorderBrush="Transparent"
+                                Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Body" Property="BorderBrush" Value="{StaticResource LynkMuted}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Body" Property="BorderBrush" Value="{StaticResource LynkText}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Body" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
+            <Setter Property="Background" Value="{StaticResource LynkAccent}" />
+            <Setter Property="Foreground" Value="{StaticResource LynkBackground}" />
+            <Setter Property="Padding" Value="18,6" />
+            <Setter Property="MinWidth" Value="96" />
+        </Style>
+
         <!-- Pages are listed down the left side; the selected one is a filled pill with a border all round. -->
         <Style x:Key="SideNavigation" TargetType="TabControl">
             <Setter Property="Template">
@@ -27,13 +121,28 @@
                     <ControlTemplate TargetType="TabControl">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="200" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel IsItemsHost="True" Margin="0,0,16,0" KeyboardNavigation.TabNavigation="Once" />
-                            <Border Grid.Column="1" Style="{StaticResource Card}" Padding="4" TextElement.Foreground="{StaticResource LynkText}">
+                            <DockPanel Margin="0,0,16,0">
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,18">
+                                    <Image Source="Assets/logo.png" Width="36" Height="36" Margin="0,0,10,0"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock Text="Lynk" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"
+                                               Foreground="{StaticResource LynkText}" />
+                                </StackPanel>
+                                <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Padding="12">
+                                    <StackPanel>
+                                        <TextBlock Text="{l:T LocalOnly}" FontWeight="SemiBold" Foreground="{StaticResource LynkOk}" />
+                                        <TextBlock Text="{l:T LocalOnlyHelp}" TextWrapping="Wrap" FontSize="12"
+                                                   Foreground="{StaticResource LynkMuted}" />
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel IsItemsHost="True" VerticalAlignment="Top" KeyboardNavigation.TabNavigation="Once" />
+                            </DockPanel>
+                            <Grid Grid.Column="1" TextElement.Foreground="{StaticResource LynkText}">
                                 <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
-                            </Border>
+                            </Grid>
                         </Grid>
                     </ControlTemplate>
                 </Setter.Value>

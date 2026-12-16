@@ -46,6 +46,8 @@ public partial class App : Application
     private TrayIcon? _tray;
     private bool _exiting;
     private bool _restart;
+    private readonly StartupRegistration _startup = new(new CurrentUserRunKey(), Environment.ProcessPath ?? "");
+    private readonly HashSet<string> _seenRequests = [];
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -114,15 +116,20 @@ public partial class App : Application
             _streamPairing = new StreamPairingBridge(() => _streaming.CreateClient(), logger: _loggerFactory.CreateLogger<StreamPairingBridge>());
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
-                () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
+                () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather(_startup.IsEnabled))),
                 () => _streaming.EvaluateAsync(), RunStreamingActionAsync, TimeProvider.System, _games, PickProgram,
                 () => _streaming.GetLogin(),
                 () => Process.Start(new ProcessStartInfo(StreamingHost.AdminAddress) { UseShellExecute = true }),
                 text => Clipboard.SetText(text),
                 UnpairStreamingDeviceAsync, ScanGamesAsync,
-                () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync, ChangeLanguageAsync);
+                () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync, ChangeLanguageAsync,
+                LoadThumbnail, () => _startup.IsEnabled, _startup.Set);
             _viewModel = new MainViewModel(_settings, _version, details, services);
-            _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
+            _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                _viewModel.RefreshPending();
+                ShowNewRequests();
+            });
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
             _games.StatusChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
             _games.Changed += (_, _) =>
@@ -143,7 +150,7 @@ public partial class App : Application
             _window = new MainWindow(_viewModel, () => _exiting);
             _tray = new TrayIcon(ShowWindow, () => _ = ExitAsync());
             _tray.SetStatus(MainViewModel.Describe(_lifecycle.Current.State));
-            _window.Show();
+            if (!e.Args.Contains(StartupRegistration.BackgroundArgument)) _window.Show();
             _ = _viewModel.RunChecksCommand.ExecuteAsync(null);
             _ = SyncStreamingAppsAsync();
             _ = ScanGamesLoopAsync();
@@ -160,6 +167,43 @@ public partial class App : Application
             MessageBox.Show(Texts.Get("StartFailed", ex.Message), "Lynk",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             await ExitAsync();
+        }
+    }
+
+    /// <summary>
+    /// A request expires in a short time, so it must not wait unseen in the tray or behind another page. Not while a
+    /// TV is playing: a window must not jump over a running game.
+    /// </summary>
+    private void ShowNewRequests()
+    {
+        if (_viewModel is null) return;
+        var arrived = false;
+        foreach (var request in _viewModel.Pending) arrived |= _seenRequests.Add(request.ChallengeId);
+        if (!arrived) return;
+        _viewModel.SelectedPage = 0;
+        if (_lifecycle.Current.State != HostState.Streaming) ShowWindow();
+    }
+
+    private System.Windows.Media.ImageSource? LoadThumbnail(GameEntry game)
+    {
+        try
+        {
+            if (_steamFiles.Load(game) is not { } file) return null;
+            var image = new System.Windows.Media.Imaging.BitmapImage();
+            using var stream = new System.IO.MemoryStream(file.Bytes);
+            image.BeginInit();
+            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 192;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or NotSupportedException
+            or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            // A damaged picture only means the row shows none.
+            return null;
         }
     }
 

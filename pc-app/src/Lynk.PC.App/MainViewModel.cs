@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lynk.PC.Core;
@@ -9,16 +10,20 @@ namespace Lynk.PC.App;
 
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
 public sealed record DeviceItem(string Id, string Name, string PairedAt);
-public sealed record CheckItem(string Title, string Status, string Detail);
+/// <summary><paramref name="Level"/> is "Ok", "Warning" or "Problem"; the window picks the symbol by it.</summary>
+public sealed record CheckItem(string Title, string Status, string Detail, string Level);
 public sealed record LinkSpeedOption(int Mbps, string Label);
 /// <summary>A language choice; an empty tag follows Windows.</summary>
 public sealed record LanguageOption(string Tag, string Label);
 public sealed record GameItem(string Id, string Title, string Kind, string Detail, string Origin, bool Hidden, string UpdateText = "")
 {
     public string Description => (Origin.Length == 0 ? Kind : Origin + " - " + Kind)
-        + (UpdateText.Length > 0 ? " - " + UpdateText : "") + (Hidden ? Texts.Get("Hidden") : "");
-    public string HideButtonText => Hidden ? Texts.Get("ShowOnTv") : Texts.Get("HideFromTv");
-    public string RemoveButtonText => Origin.Length == 0 ? Texts.Get("Remove") : "";
+        + (UpdateText.Length > 0 ? " - " + UpdateText : "");
+    /// <summary>The state the switch shows; <see cref="ToggleText"/> is what pressing it does.</summary>
+    public string StateText => Hidden ? Texts.Get("NotOnTv") : Texts.Get("OnTv");
+    public string ToggleText => Hidden ? Texts.Get("ShowOnTv") : Texts.Get("HideFromTv");
+    public bool CanRemove => Origin.Length == 0;
+    public ImageSource? Picture { get; init; }
 }
 
 /// <summary>Actions the window needs from the host application, kept as delegates so the view model stays testable.</summary>
@@ -40,7 +45,10 @@ public sealed record MainViewModelServices(
     Func<Task<bool>> ScanGames,
     Func<Task<(int Mbps, bool Supported)>>? GetLinkSpeed = null,
     Func<int, Task<string>>? ApplyLinkSpeed = null,
-    Func<string, Task>? ChangeLanguage = null);
+    Func<string, Task>? ChangeLanguage = null,
+    Func<GameEntry, ImageSource?>? Thumbnail = null,
+    Func<bool>? StartsWithWindows = null,
+    Action<bool>? SetStartsWithWindows = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -58,7 +66,52 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshPending();
         RefreshDevices();
         RefreshGames();
+        _startWithWindows = ReadStartup();
     }
+
+    private readonly Dictionary<string, ImageSource> _pictures = [];
+
+    /// <summary>The page shown; 0 is the overview.</summary>
+    [ObservableProperty] private int _selectedPage;
+    [ObservableProperty] private string _statusHeadline = "";
+    [ObservableProperty] private string _statusLevel = "Warning";
+    [ObservableProperty] private string _checksSummary = "";
+    [ObservableProperty] private string _checksLevel = "Ok";
+    [ObservableProperty] private bool _addPanelOpen;
+    [ObservableProperty] private string _powerMessage = "";
+
+    private bool _startWithWindows;
+
+    public bool StartWithWindows
+    {
+        get => _startWithWindows;
+        set
+        {
+            if (value == _startWithWindows) return;
+            try
+            {
+                _s.SetStartsWithWindows?.Invoke(value);
+                PowerMessage = "";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                PowerMessage = Texts.Get("StartupFailed", ex.Message);
+            }
+            _startWithWindows = ReadStartup();
+            OnPropertyChanged();
+            // The wake check depends on it.
+            if (Checks.Count > 0) _ = RunChecksCommand.ExecuteAsync(null);
+        }
+    }
+
+    private bool ReadStartup()
+    {
+        try { return _s.StartsWithWindows?.Invoke() ?? false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return false; }
+    }
+
+    [RelayCommand]
+    private void ToggleAddPanel() => AddPanelOpen = !AddPanelOpen;
 
     public string DisplayName { get; }
     public string Version { get; }
@@ -146,6 +199,18 @@ public sealed partial class MainViewModel : ObservableObject
             _ => "",
         };
         CanRetry = snapshot.State is HostState.Error or HostState.Offline;
+        StatusHeadline = snapshot.State switch
+        {
+            HostState.Ready => Texts.Get("HeroReady"),
+            HostState.Streaming => Texts.Get("HeroStreaming"),
+            _ => StatusText,
+        };
+        StatusLevel = snapshot.State switch
+        {
+            HostState.Ready or HostState.Streaming => "Ok",
+            HostState.Error => "Problem",
+            _ => "Warning",
+        };
     }
 
     public static string Describe(HostState state) => state switch
@@ -220,9 +285,18 @@ public sealed partial class MainViewModel : ObservableObject
             Games.Add(new GameItem(g.Id, g.Title,
                 g.Kind == GameKind.Executable ? Texts.Get("Program") : Texts.Get("Link"),
                 _s.Games.IsLaunchable(g) ? g.Target : Texts.Get("FileNotFound", g.Target),
-                OriginName(g.Source), g.Hidden, UpdateText(_s.Games.UpdateOf(g.Id))));
+                OriginName(g.Source), g.Hidden, UpdateText(_s.Games.UpdateOf(g.Id))) { Picture = PictureOf(g) });
         }
         HasNoGames = Games.Count == 0;
+    }
+
+    // The list is rebuilt on every update step; only pictures that were found are kept, others may appear later.
+    private ImageSource? PictureOf(GameEntry game)
+    {
+        if (_pictures.TryGetValue(game.Id, out var known)) return known;
+        var picture = _s.Thumbnail?.Invoke(game);
+        if (picture is not null) _pictures[game.Id] = picture;
+        return picture;
     }
 
     public static string UpdateText(GameUpdate? update) => update is null ? ""
@@ -349,7 +423,10 @@ public sealed partial class MainViewModel : ObservableObject
         SetupMessage = Texts.Get("CheckingPc");
         var checks = await _s.RunChecks();
         Checks.Clear();
-        foreach (var c in checks) Checks.Add(new CheckItem(c.Title, Texts.Get("Status" + c.Status), c.Detail));
+        foreach (var c in checks) Checks.Add(new CheckItem(c.Title, Texts.Get("Status" + c.Status), c.Detail, c.Status.ToString()));
+        var open = checks.Count(c => c.Status != CheckStatus.Ok);
+        ChecksSummary = open == 0 ? Texts.Get("AllOk") : Texts.Get("NeedsAttention", open);
+        ChecksLevel = checks.Any(c => c.Status == CheckStatus.Problem) ? "Problem" : open > 0 ? "Warning" : "Ok";
         SetupMessage = "";
         await RefreshStreamingAsync();
     }

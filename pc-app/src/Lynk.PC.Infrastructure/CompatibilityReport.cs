@@ -12,7 +12,12 @@ public sealed record SystemFacts(
     int WindowsBuild,
     IReadOnlyList<string> GpuNames,
     IReadOnlyList<string> PrivateAddresses,
-    SunshineStatus Sunshine);
+    SunshineStatus Sunshine,
+    bool? ControllerDriver = null,
+    WakeFacts? Wake = null);
+
+/// <summary>What Windows can tell about waking by network. Whether the BIOS and the adapter allow it cannot be read.</summary>
+public sealed record WakeFacts(string? Mac, bool StartsWithWindows);
 
 public static class CompatibilityReport
 {
@@ -53,6 +58,22 @@ public static class CompatibilityReport
             : new("sunshine", Texts.Get("StreamingHost"), CheckStatus.Warning,
                 Texts.Get("SunshineMissing")));
 
+        if (f.ControllerDriver is { } driver)
+        {
+            checks.Add(driver
+                ? new("controller", Texts.Get("ControllerTitle"), CheckStatus.Ok, Texts.Get("ControllerReady"))
+                : new("controller", Texts.Get("ControllerTitle"), CheckStatus.Warning, Texts.Get("ControllerMissing")));
+        }
+
+        if (f.Wake is { } wake)
+        {
+            checks.Add(wake.Mac is null
+                ? new("wake", Texts.Get("WakeTitle"), CheckStatus.Warning, Texts.Get("WakeNoAdapter"))
+                : !wake.StartsWithWindows
+                    ? new("wake", Texts.Get("WakeTitle"), CheckStatus.Warning, Texts.Get("WakeNoStartup"))
+                    : new("wake", Texts.Get("WakeTitle"), CheckStatus.Ok, Texts.Get("WakeDepends", wake.Mac)));
+        }
+
         return checks;
     }
 
@@ -64,7 +85,8 @@ public static class CompatibilityReport
         return null;
     }
 
-    public static SystemFacts Gather()
+    /// <param name="startsWithWindows">Whether Lynk is registered to start with Windows.</param>
+    public static SystemFacts Gather(bool startsWithWindows = false)
     {
         var gpus = new List<string>();
         try
@@ -77,10 +99,13 @@ public static class CompatibilityReport
             // Reported as "no adapter detected" with a warning rather than failing the whole report.
         }
 
+        var addresses = NetworkInfo.PrivateIPv4Addresses();
         return new SystemFacts(
             Environment.OSVersion.Version.Build,
             gpus.Where(g => g.Length > 0).ToList(),
-            NetworkInfo.PrivateIPv4Addresses().Select(a => a.Address.ToString()).Distinct().ToList(),
-            SunshineDetector.Detect());
+            addresses.Select(a => a.Address.ToString()).Distinct().ToList(),
+            SunshineDetector.Detect(),
+            GamepadDriverDetector.IsInstalled(),
+            new WakeFacts(NetworkInfo.WakeTargetFor(addresses.FirstOrDefault()?.Address)?.Mac, startsWithWindows));
     }
 }
