@@ -1,6 +1,7 @@
 package com.lynk.tv.pairing
 
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +34,13 @@ data class GameDto(
     val title: String,
     val launchable: Boolean = true,
     val lastPlayedAt: String? = null,
+    /** The game's launcher is downloading an update for it (contract 0.4.1). */
+    val updating: Boolean = false,
+    val updatePending: Boolean = false,
+    val updatePaused: Boolean = false,
+    val updateProgress: Int? = null,
+    /** Present when the PC has a preview picture; the picture itself is fetched by game id. */
+    val artworkUrl: String? = null,
 )
 
 @Serializable
@@ -74,6 +82,16 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mediaType = "application/json".toMediaType()
 
+    /** Same trust and pinning as [client], with limits that fit the PC's streaming pairing wait. */
+    private val longCall: OkHttpClient by lazy {
+        client.newBuilder().readTimeout(100, TimeUnit.SECONDS).callTimeout(105, TimeUnit.SECONDS).build()
+    }
+
+    /** For closing a game: the PC asks it to close politely and waits several seconds before ending it. */
+    private val mediumCall: OkHttpClient by lazy {
+        client.newBuilder().readTimeout(25, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
+    }
+
     suspend fun health(): ApiResult<HostStatusDto> = get(listOf("health"), null) { json.decodeFromString<HostStatusDto>(it) }
 
     suspend fun hostStatus(credential: String): ApiResult<HostStatusDto> =
@@ -82,12 +100,43 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     suspend fun games(credential: String): ApiResult<List<GameDto>> =
         get(listOf("games"), credential) { json.decodeFromString<GamesDto>(it).items }
 
+    /** One game with its update state read on the PC at this moment. */
+    suspend fun game(credential: String, gameId: String): ApiResult<GameDto> =
+        get(listOf("games", gameId), credential) { json.decodeFromString<GameDto>(it) }
+
+    /** The preview picture, as the PC stored it (a JPEG of at most 1.5 MB). The path is built from the id, not taken from the PC's answer. */
+    suspend fun artwork(credential: String, gameId: String): ApiResult<ByteArray> =
+        withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder().url(urlOf(listOf("games", gameId, "artwork"))).header("Authorization", "Bearer $credential").build()
+                client.newCall(request).execute().use { response ->
+                    val bytes = response.body.bytes()
+                    if (response.isSuccessful) ApiResult.Ok(bytes) else ApiResult.Http(response.code, null, false)
+                }
+            } catch (e: SSLException) {
+                ApiResult.Identity(e)
+            } catch (e: IOException) {
+                ApiResult.Network(e)
+            }
+        }
+
     /** Starts a game by id. There is deliberately no body: the PC decides what runs. */
     suspend fun launch(credential: String, gameId: String): ApiResult<LaunchDto> =
         post(listOf("games", gameId, "launch"), null, credential) { json.decodeFromString<LaunchDto>(it) }
 
+    /** Closes the game's programs on the PC. A game a launcher started is not owned by the streaming host, so only the PC can do it. */
+    suspend fun stop(credential: String, gameId: String): ApiResult<Unit> =
+        post(listOf("games", gameId, "stop"), null, credential, mediumCall) { }
+
     suspend fun launchStatus(credential: String, launchId: String): ApiResult<LaunchDto> =
         get(listOf("launches", launchId), credential) { json.decodeFromString<LaunchDto>(it) }
+
+    /**
+     * Gives the PC the PIN of this TV's streaming pairing. The PC waits for the TV's own pairing request and then
+     * confirms the PIN, so the answer can take most of a minute and a half; it uses a longer limit than other calls.
+     */
+    suspend fun pairStreaming(credential: String, pin: String): ApiResult<Unit> =
+        post(listOf("streaming", "pairing"), buildJsonObject { put("pin", pin) }, credential, longCall) { }
 
     suspend fun startPairing(deviceName: String, commit: String, claimSecretHash: String): ApiResult<StartResponse> =
         post(listOf("pairing", "challenges"), buildJsonObject {
@@ -114,22 +163,26 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
             Request.Builder().url(urlOf(path)).apply {
                 if (credential != null) header("Authorization", "Bearer $credential")
             }.build(),
+            client,
             parse,
         )
 
-    private suspend fun <T> post(path: List<String>, body: JsonObject?, credential: String? = null, parse: (String) -> T): ApiResult<T> =
+    private suspend fun <T> post(
+        path: List<String>, body: JsonObject?, credential: String? = null, caller: OkHttpClient = client, parse: (String) -> T,
+    ): ApiResult<T> =
         execute(
             Request.Builder().url(urlOf(path))
                 .post((body?.toString() ?: "").toRequestBody(mediaType)).apply {
                     if (credential != null) header("Authorization", "Bearer $credential")
                 }.build(),
+            caller,
             parse,
         )
 
-    private suspend fun <T> execute(request: Request, parse: (String) -> T): ApiResult<T> =
+    private suspend fun <T> execute(request: Request, caller: OkHttpClient = client, parse: (String) -> T): ApiResult<T> =
         withContext(Dispatchers.IO) {
             try {
-                client.newCall(request).execute().use { response ->
+                caller.newCall(request).execute().use { response ->
                     val text = response.body.string()
                     if (response.isSuccessful) {
                         ApiResult.Ok(parse(text))

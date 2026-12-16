@@ -11,7 +11,10 @@ import com.lynk.tv.host.HostSnapshot
 import com.lynk.tv.logging.AppLog
 import com.lynk.tv.library.GameLibrary
 import com.lynk.tv.library.LaunchUi
+import com.lynk.tv.library.ArtworkDecoder
 import com.lynk.tv.library.LibraryResult
+import com.lynk.tv.library.QuitState
+import com.lynk.tv.stream.StreamTarget
 import com.lynk.tv.pairing.ApiResult
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.ui.library.LibraryProblemKind
@@ -95,6 +98,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _launch = MutableStateFlow<LaunchUi>(LaunchUi.Idle)
     val launch: StateFlow<LaunchUi> = _launch.asStateFlow()
 
+    private val _streamStarts = Channel<StreamTarget>(Channel.BUFFERED)
+
+    /** The stream screen to open. The activity builds its Intent; this class stays free of Android types. */
+    val streamStarts = _streamStarts.receiveAsFlow()
+
     private var lastLaunched: GameDto? = null
     private var launchJob: Job? = null
     private var libraryJob: Job? = null
@@ -136,7 +144,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             Screen.Home -> Unit
             is Screen.Pairing -> { pairingJob?.cancel(); _pairing.value = null; openDiscover() }
             Screen.Manual -> openDiscover()
-            Screen.Library -> if (_launch.value is LaunchUi.Idle) goHome() else backToLibrary()
+            Screen.Library -> when (_launch.value) {
+                LaunchUi.Idle -> goHome()
+                // Back on the question is the harmless answer: the game keeps running.
+                is LaunchUi.Ended -> leaveGameRunning()
+                is LaunchUi.Streaming -> Unit
+                else -> backToLibrary()
+            }
             Screen.Discover, Screen.Paired -> goHome()
         }
     }
@@ -149,6 +163,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         pairingJob?.cancel()
         _pairing.value = null
         _screen.value = Screen.Home
+    }
+
+    // ---- preview pictures ----
+
+    private val artworkCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(40)
+
+    /** The preview picture of a game, or null when the PC has none or it cannot be loaded. Decoded small, kept in memory. */
+    suspend fun artwork(game: GameDto): androidx.compose.ui.graphics.ImageBitmap? {
+        if (game.artworkUrl == null) return null
+        val key = game.id + game.artworkUrl
+        artworkCache.get(key)?.let { return it }
+        val (host, credential) = container.pairedHost.load() ?: return null
+        val bytes = (apiFor(host).artwork(credential, game.id) as? ApiResult.Ok)?.value ?: return null
+        val image = withContext(Dispatchers.Default) { ArtworkDecoder.decode(bytes, ARTWORK_WIDTH_PX) } ?: return null
+        artworkCache.put(key, image)
+        return image
     }
 
     // ---- game library ----
@@ -184,14 +214,112 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         return GameLibrary(api, credential)
     }
 
+    /** Playing a game means starting its stream; the PC's own launch call is not used or the game would start twice. */
     fun launchGame(game: GameDto) {
-        if (_launch.value is LaunchUi.Starting) return
+        if (_launch.value is LaunchUi.Starting || _launch.value is LaunchUi.Updating) return
         lastLaunched = game
         launchJob?.cancel()
         launchJob = viewModelScope.launch {
-            val library = currentLibrary() ?: return@launch
-            library.launch(game).collect { state ->
-                if (state is LaunchUi.Unauthorized) onUnpaired() else _launch.value = state
+            val (host, credential) = container.pairedHost.load() ?: return@launch onUnpaired()
+            val api = apiFor(host)
+
+            // Files that are not up to date are allowed to start: the update runs first, with live progress, then the stream.
+            var proceed = true
+            var sawUpdate = false
+            com.lynk.tv.library.GameUpdates(api, credential).await(game).collect { state ->
+                if (state is LaunchUi.Updating && !sawUpdate) {
+                    sawUpdate = true
+                    AppLog.i("update", "Waiting for a game update", mapOf("progress" to state.progress, "waiting" to state.waitingToStart))
+                }
+                when (state) {
+                    LaunchUi.Unauthorized -> { proceed = false; onUnpaired() }
+                    is LaunchUi.Problem -> { proceed = false; _launch.value = state }
+                    else -> _launch.value = state
+                }
+            }
+            AppLog.i("update", "Update check finished", mapOf("sawUpdate" to sawUpdate, "proceed" to proceed))
+            if (!proceed) return@launch
+
+            container.streams.launch(game, api, credential, host.address).collect { state ->
+                when (state) {
+                    LaunchUi.Unauthorized -> onUnpaired()
+                    is LaunchUi.Streaming -> {
+                        _launch.value = state
+                        _streamStarts.send(state.target)
+                    }
+                    else -> _launch.value = state
+                }
+            }
+        }
+    }
+
+    private fun apiFor(host: PairedHost) =
+        HostApi(HostTls.client(PinTrustManager(host.fingerprint)), HostApi.baseUrl(host.address, host.port))
+
+    /** The stream screen closed (Back, the TV switched off, a failure). Ask what happens to the game. */
+    fun onStreamReturned() {
+        val current = _launch.value as? LaunchUi.Streaming ?: return
+        _launch.value = LaunchUi.Ended(current.title, QuitState.Asking)
+    }
+
+    private fun gameByTitle(title: String): GameDto? =
+        lastLaunched?.takeIf { it.title == title }
+            ?: (_library.value as? LibraryUi.Loaded)?.games?.firstOrNull { it.title == title }
+
+    /**
+     * Has the PC close the game's programs. The streaming host's own quit only ends the session: a game started through
+     * a launcher keeps running. False when the PC says it could not close it.
+     */
+    private suspend fun closeOnPc(host: PairedHost, credential: String, title: String): Boolean {
+        val game = gameByTitle(title) ?: return true
+        return when (val r = apiFor(host).stop(credential, game.id)) {
+            is ApiResult.Ok -> true
+            is ApiResult.Http -> r.status == 404 // the game is gone from the PC already
+            else -> false
+        }
+    }
+
+    /** "Quit game": the PC closes it, which also puts its monitor back. */
+    fun quitGame() {
+        val ended = _launch.value as? LaunchUi.Ended ?: return
+        if (ended.quit == QuitState.Quitting) return
+        launchJob?.cancel()
+        launchJob = viewModelScope.launch {
+            val (host, credential) = container.pairedHost.load() ?: return@launch onUnpaired()
+            container.streams.quit(ended.title, host.address).collect { state ->
+                if (state is LaunchUi.Idle && !closeOnPc(host, credential, ended.title)) {
+                    AppLog.w("stream", "The PC could not close the game")
+                    _launch.value = LaunchUi.Ended(ended.title, QuitState.Failed)
+                    return@collect
+                }
+                _launch.value = state
+                if (state is LaunchUi.Idle) loadLibrary()
+            }
+        }
+    }
+
+    /** "Leave game running": nothing is closed; the next start of the same game resumes it. */
+    fun leaveGameRunning() {
+        if (_launch.value !is LaunchUi.Ended) return
+        backToLibrary()
+    }
+
+    /** A different game is still running: close it, then start the one that was chosen. */
+    fun quitRunningAndRetry() {
+        val game = lastLaunched ?: return
+        val problem = _launch.value as? LaunchUi.Problem ?: return
+        launchJob?.cancel()
+        launchJob = viewModelScope.launch {
+            val (host, credential) = container.pairedHost.load() ?: return@launch onUnpaired()
+            _launch.value = LaunchUi.Starting(game.title)
+            var quit = false
+            container.streams.quit(problem.title, host.address).collect { state -> if (state is LaunchUi.Idle) quit = true }
+            if (quit) quit = closeOnPc(host, credential, problem.title)
+            if (quit) {
+                _launch.value = LaunchUi.Idle
+                launchGame(game)
+            } else {
+                _launch.value = LaunchUi.Problem(game.title, com.lynk.tv.library.LaunchProblem.Failed)
             }
         }
     }
@@ -210,6 +338,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun onUnpaired() {
         AppLog.w("pairing", "Host no longer recognises this TV")
         container.pairedHost.clear()
+        container.streams.forgetStreaming()
         _paired.value = null
         cachedApi = null
         launchJob?.cancel()
@@ -289,6 +418,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun onPaired(target: HostTarget, state: PairingState.Paired) {
         val host = PairedHost(state.hostId, target.name, target.address, target.port, state.fingerprint)
         container.pairedHost.save(host, state.credential)
+        // A new Lynk pairing starts from a new streaming identity and pairs the stream in the background, so that the
+        // first game starts without a wait. If that cannot finish now, the first launch tries again and shows progress.
+        container.streams.forgetStreaming()
+        viewModelScope.launch { container.streams.ensureSetup(apiFor(host), state.credential, host.address) }
         _paired.value = host
         cachedApi = null
         _notice.value = null
@@ -301,6 +434,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun forget() {
         viewModelScope.launch {
             container.pairedHost.clear()
+            container.streams.forgetStreaming()
             _paired.value = null
             cachedApi = null
             onHostEvent(HostEvent.Unreachable)
@@ -389,6 +523,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         const val DISCOVERY_WINDOW_MS = 8_000L
         const val POLL_MS = 5_000L
         const val RELOCATE_MS = 3_000L
+        const val ARTWORK_WIDTH_PX = 480
 
         /** Accepts `host`, `host:port`, IPv4 or a name. Returns null for anything else. */
         fun parseAddress(input: String, defaultPort: Int = 47600): HostTarget? {

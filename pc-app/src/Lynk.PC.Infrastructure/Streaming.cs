@@ -380,15 +380,67 @@ public sealed class SunshineClient : IDisposable
     public async Task<bool> SubmitPinAsync(string pin, string deviceName, string clientAddress, CancellationToken ct = default)
     {
         var pending = await GetPendingPairingsAsync(ct).ConfigureAwait(false);
-        var match = pending?.FirstOrDefault(p => p.Address == clientAddress);
-        if (match is null) return false;
-        var body = new JsonObject { ["pairing_id"] = match.Id, ["pin"] = pin, ["name"] = deviceName };
+        var match = pending?.FirstOrDefault(p => SameAddress(p.Address, clientAddress));
+        return match is not null && await SubmitPinToAsync(match.Id, pin, deviceName, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends the PIN for one known pending pairing. The host holds the answer until the TV has finished its side.</summary>
+    public async Task<bool> SubmitPinToAsync(string pairingId, string pin, string deviceName, CancellationToken ct = default)
+    {
+        var body = new JsonObject { ["pairing_id"] = pairingId, ["pin"] = pin, ["name"] = deviceName };
         // The host holds this response open until the TV has finished its side of the pairing exchange, which on a slow TV
         // takes far longer than a normal call, so it gets its own long timeout (the client-wide one is 10 s).
         var result = await SendAsync(HttpMethod.Post, "/api/pin", body, ct, PinTimeout).ConfigureAwait(false);
         if (!result.Ok || result.Body is null) return false;
         try { return (JsonNode.Parse(result.Body) as JsonObject)?["status"]?.GetValue<bool>() == true; }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>Compares addresses as addresses, so "::ffff:10.0.0.5" and "10.0.0.5" are the same TV. Unparseable text never matches.</summary>
+    public static bool SameAddress(string? a, string? b)
+    {
+        if (!System.Net.IPAddress.TryParse(a, out var x) || !System.Net.IPAddress.TryParse(b, out var y)) return false;
+        if (x.IsIPv4MappedToIPv6) x = x.MapToIPv4();
+        if (y.IsIPv4MappedToIPv6) y = y.MapToIPv4();
+        return x.Equals(y);
+    }
+
+    /// <summary>A client the host trusts for streaming.</summary>
+    public sealed record PairedClient(string Uuid, string Name);
+
+    /// <summary>The clients the host trusts, or null if the host did not answer.</summary>
+    public async Task<IReadOnlyList<PairedClient>?> GetClientsAsync(CancellationToken ct = default)
+    {
+        var r = await SendAsync(HttpMethod.Get, "/api/clients/list", null, ct).ConfigureAwait(false);
+        if (!r.Ok || r.Body is null) return null;
+        try
+        {
+            var list = (JsonNode.Parse(r.Body) as JsonObject)?["named_certs"] as JsonArray;
+            return list?.OfType<JsonObject>()
+                .Select(c => new PairedClient((string?)c["uuid"] ?? "", (string?)c["name"] ?? ""))
+                .Where(c => c.Uuid.Length > 0)
+                .ToList() ?? [];
+        }
+        catch (JsonException) { return null; }
+    }
+
+    public async Task<bool> UnpairAsync(string uuid, CancellationToken ct = default)
+        => (await SendAsync(HttpMethod.Post, "/api/clients/unpair", new JsonObject { ["uuid"] = uuid }, ct).ConfigureAwait(false)).Ok;
+
+    /// <summary>
+    /// Removes every host entry with this name. A second pairing of the same TV certificate would otherwise leave two
+    /// entries and the host then refuses the TV until both are removed. Returns false if the host stopped answering.
+    /// </summary>
+    public async Task<bool> UnpairByNameAsync(string name, CancellationToken ct = default)
+    {
+        var clients = await GetClientsAsync(ct).ConfigureAwait(false);
+        if (clients is null) return false;
+        var ok = true;
+        foreach (var c in clients.Where(c => c.Name == name))
+        {
+            ok &= await UnpairAsync(c.Uuid, ct).ConfigureAwait(false);
+        }
+        return ok;
     }
 
     /// <summary>

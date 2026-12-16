@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
@@ -26,8 +27,19 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as TvApplication).container
     private val viewModel: HomeViewModel by viewModels { HomeViewModel.Factory(container) }
 
+    // The stream screen belongs to the Moonlight module. Whatever way it closes, the shell asks what to do with the game.
+    private val streamScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        viewModel.onStreamReturned()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.streamStarts.collect { target -> streamScreen.launch(container.streamEngine.streamIntent(target)) }
+            }
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -81,9 +93,20 @@ class MainActivity : ComponentActivity() {
                     )
                     Screen.Library ->
                         if (launch is LaunchUi.Idle) {
-                            LibraryScreen(library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back)
+                            LibraryScreen(
+                                library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back,
+                                artwork = viewModel::artwork,
+                            )
                         } else {
-                            LaunchScreen(launch, onCancel = viewModel::backToLibrary, onRetry = viewModel::retryLaunch, onBackToLibrary = viewModel::backToLibrary)
+                            LaunchScreen(
+                                launch,
+                                onCancel = viewModel::backToLibrary,
+                                onRetry = { if (launch is LaunchUi.Ended) viewModel.quitGame() else viewModel.retryLaunch() },
+                                onBackToLibrary = viewModel::backToLibrary,
+                                onQuitGame = viewModel::quitGame,
+                                onLeaveRunning = viewModel::leaveGameRunning,
+                                onQuitRunning = viewModel::quitRunningAndRetry,
+                            )
                         }
                     Screen.Paired -> paired?.let {
                         PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)

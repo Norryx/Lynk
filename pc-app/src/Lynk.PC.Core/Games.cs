@@ -15,7 +15,68 @@ public enum GameKind
 /// One launchable game. <see cref="Target"/> (a path or a link) exists only on the PC and is never
 /// sent to a TV; the TV refers to a game by <see cref="Id"/> alone.
 /// </summary>
-public sealed record GameEntry(string Id, string Title, GameKind Kind, string Target, DateTimeOffset? LastPlayedAt = null);
+/// <remarks>
+/// <see cref="Source"/> is null for a game the user added by hand and a launcher name ("steam", "epic", "gog") for one Lynk
+/// found; <see cref="ExternalId"/> is that launcher's own id for it. A <see cref="Hidden"/> game stays in the list but is
+/// invisible to the TV and absent from the streaming host.
+/// </remarks>
+public sealed record GameEntry(
+    string Id, string Title, GameKind Kind, string Target, DateTimeOffset? LastPlayedAt = null,
+    string? Source = null, string? ExternalId = null, bool Hidden = false);
+
+/// <summary>A game found in a launcher's own files. Nothing here is trusted until <see cref="GameValidator"/> accepts it.</summary>
+public sealed record DiscoveredGame(string Source, string ExternalId, string Title, GameKind Kind, string Target, GameUpdate? Update = null);
+
+/// <summary>
+/// A game whose files are not up to date. While the launcher is downloading, <see cref="Percent"/> is the progress (null when it
+/// gives no sizes) and <see cref="Paused"/> says whether the download is paused. <see cref="Pending"/> means an update exists but
+/// has not started; the launcher starts it when the game is started.
+/// </summary>
+public sealed record GameUpdate(int? Percent, bool Paused = false, bool Pending = false);
+
+/// <summary>Reads the current update state of one game straight from its launcher's files, never from a cache.</summary>
+public interface IGameStatusReader
+{
+    GameUpdate? Read(GameEntry game);
+}
+
+public enum GameStopResult
+{
+    /** The game's processes were closed. */
+    Stopped,
+
+    /** None of the game's processes was running. */
+    NotRunning,
+
+    /** Lynk cannot tell which processes belong to this game (for example a launcher it does not know). */
+    Unsupported,
+
+    Failed,
+}
+
+/// <summary>Closes a game that a launcher started. The streaming host does not own such a game (it only handed a link to the launcher), so it cannot.</summary>
+public interface IGameStopper
+{
+    Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default);
+}
+
+public sealed record GameArtworkFile(byte[] Bytes, string ContentType);
+
+/// <summary>Preview pictures. Only files the launcher itself keeps for that game are ever returned, chosen by the PC, never by a caller.</summary>
+public interface IGameArtwork
+{
+    bool Has(GameEntry game);
+    GameArtworkFile? Load(GameEntry game);
+}
+
+/// <summary>What one launcher scan found. <see cref="Available"/> is false when the launcher is absent or unreadable.</summary>
+public sealed record GameScanResult(string Source, bool Available, IReadOnlyList<DiscoveredGame> Games);
+
+public interface IGameScanner
+{
+    string Source { get; }
+    GameScanResult Scan();
+}
 
 public enum GameValidationError
 {
@@ -108,6 +169,7 @@ public sealed class GameCatalog
     private readonly Func<string, bool> _fileExists;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<GameEntry> _games = [];
+    private IReadOnlyDictionary<string, GameUpdate> _updates = new Dictionary<string, GameUpdate>();
 
     public GameCatalog(IGameStore store, Func<string, bool>? fileExists = null)
     {
@@ -117,9 +179,20 @@ public sealed class GameCatalog
 
     public event EventHandler? Changed;
 
+    /// <summary>Raised when only the update status of games changed. It is not stored, so the list itself is not rewritten.</summary>
+    public event EventHandler? StatusChanged;
+
+    /// <summary>The update the launcher is running for this game, or null. Known only from the last scan.</summary>
+    public GameUpdate? UpdateOf(string id) => _updates.TryGetValue(id, out var u) ? u : null;
+
+    /// <summary>Every entry, hidden ones included (the PC window shows all of them).</summary>
     public IReadOnlyList<GameEntry> Games => _games;
 
-    public GameEntry? Find(string? id) => id is null ? null : _games.FirstOrDefault(g => g.Id == id);
+    /// <summary>What the TV and the streaming host may see.</summary>
+    public IReadOnlyList<GameEntry> VisibleGames => _games.Where(g => !g.Hidden).ToList();
+
+    /// <summary>A visible entry by id. A hidden game is treated as absent so the TV cannot start it by guessing its id.</summary>
+    public GameEntry? Find(string? id) => id is null ? null : _games.FirstOrDefault(g => g.Id == id && !g.Hidden);
 
     /// <summary>True when the entry can be started right now (a program must still exist; links are assumed fine).</summary>
     public bool IsLaunchable(GameEntry game) =>
@@ -215,5 +288,114 @@ public sealed class GameCatalog
             _gate.Release();
         }
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public async Task<bool> SetHiddenAsync(string id, bool hidden, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_games.All(g => g.Id != id)) return false;
+            var next = _games.Select(g => g.Id == id ? g with { Hidden = hidden } : g).ToList();
+            await _store.SaveAsync(next, cancellationToken).ConfigureAwait(false);
+            _games = next;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Brings the list in line with what the launchers report. New games are added visible; known ones keep their id,
+    /// last-played time and hidden flag and only follow a changed title or target. A game that is gone from a launcher
+    /// that was read successfully is dropped, unless the user hid it (so it stays hidden if it comes back). Entries added
+    /// by hand and entries of a launcher that could not be read are never touched. Returns whether anything changed.
+    /// </summary>
+    public async Task<bool> ImportAsync(IReadOnlyList<GameScanResult> results, CancellationToken cancellationToken = default)
+    {
+        var changed = false;
+        var statusChanged = false;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var next = _games.ToList();
+            var readable = results.Where(r => r.Available).Select(r => r.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var result in results.Where(r => r.Available))
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var found in result.Games)
+                {
+                    var title = CleanTitle(found.Title);
+                    if (GameValidator.Validate(title, found.Kind, found.Target, _fileExists) != GameValidationError.None) continue;
+                    if (!seen.Add(found.ExternalId)) continue;
+
+                    var index = next.FindIndex(g => g.Source == result.Source && g.ExternalId == found.ExternalId);
+                    if (index >= 0)
+                    {
+                        var known = next[index];
+                        var updated = known with { Kind = found.Kind, Target = found.Target };
+                        // The title is only followed while it is still the one Lynk chose, not after a collision rename.
+                        if (!TitleTaken(next, title, known.Id)) updated = updated with { Title = title };
+                        if (updated != known) { next[index] = updated; changed = true; }
+                        continue;
+                    }
+
+                    // The user already added this very program or link by hand: do not list it twice.
+                    if (next.Any(g => g.Kind == found.Kind && string.Equals(g.Target, found.Target, StringComparison.OrdinalIgnoreCase))) continue;
+
+                    // The TV finds a game on the streaming host by title, so titles must stay unique.
+                    var unique = TitleTaken(next, title, null) ? CleanTitle($"{title} ({result.Source})") : title;
+                    if (TitleTaken(next, unique, null)) continue;
+                    next.Add(new GameEntry(GameValidator.NewId(), unique, found.Kind, found.Target, Source: result.Source, ExternalId: found.ExternalId));
+                    changed = true;
+                }
+
+                var removed = next.RemoveAll(g => g.Source == result.Source && !g.Hidden && g.ExternalId is not null && !seen.Contains(g.ExternalId));
+                changed |= removed > 0;
+            }
+
+            var updates = new Dictionary<string, GameUpdate>();
+            foreach (var found in results.Where(r => r.Available).SelectMany(r => r.Games.Select(g => (r.Source, Game: g))))
+            {
+                if (found.Game.Update is null) continue;
+                var entry = next.FirstOrDefault(g => g.Source == found.Source && g.ExternalId == found.Game.ExternalId);
+                if (entry is not null) updates[entry.Id] = found.Game.Update;
+            }
+            // A launcher that could not be read says nothing about updates: keep what was known for its games.
+            foreach (var (id, update) in _updates)
+            {
+                var entry = next.FirstOrDefault(g => g.Id == id);
+                if (entry?.Source is { } source && !readable.Contains(source)) updates[id] = update;
+            }
+            statusChanged = updates.Count != _updates.Count || updates.Any(u => !_updates.TryGetValue(u.Key, out var old) || old != u.Value);
+            _updates = updates;
+
+            if (changed)
+            {
+                await _store.SaveAsync(next, cancellationToken).ConfigureAwait(false);
+                _games = next;
+            }
+            if (!changed && !statusChanged) return false;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        if (changed) Changed?.Invoke(this, EventArgs.Empty);
+        if (statusChanged) StatusChanged?.Invoke(this, EventArgs.Empty);
+        return changed;
+    }
+
+    private static bool TitleTaken(IEnumerable<GameEntry> games, string title, string? exceptId)
+        => games.Any(g => g.Id != exceptId && string.Equals(g.Title, title, StringComparison.OrdinalIgnoreCase));
+
+    private static string CleanTitle(string title)
+    {
+        var clean = new string(title.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return clean.Length > GameValidator.MaxTitleLength ? clean[..GameValidator.MaxTitleLength].TrimEnd() : clean;
     }
 }

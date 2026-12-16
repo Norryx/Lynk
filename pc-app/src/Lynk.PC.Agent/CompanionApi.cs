@@ -25,6 +25,7 @@ public sealed record HostStatusDto(
 public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash);
 public sealed record PairingRevealDto(string? TvNonce);
 public sealed record PairingClaimDto(string? ClaimSecret);
+public sealed record StreamPairingDto(string? Pin);
 
 /// <summary>Everything the API needs from the host application.</summary>
 public sealed record CompanionApiOptions(
@@ -35,7 +36,11 @@ public sealed record CompanionApiOptions(
     PairingService Pairing,
     DeviceAuthenticator Authenticator,
     GameCatalog Games,
+    IGameStatusReader GameStatus,
+    IGameArtwork Artwork,
+    IGameStopper GameStopper,
     LaunchService Launches,
+    IStreamPairing StreamPairing,
     IPAddress ListenAddress,
     int Port = ApiDefaults.Port);
 
@@ -47,6 +52,7 @@ public sealed record CompanionApiOptions(
 public static class CompanionApi
 {
     public const string ApiPrefix = "/api/v1";
+    private const string DeviceItem = "lynk.device";
 
     public static WebApplication Build(CompanionApiOptions o, Action<ILoggingBuilder>? configureLogging = null)
     {
@@ -126,24 +132,60 @@ public static class CompanionApi
         {
             var header = ctx.HttpContext.Request.Headers.Authorization.ToString();
             var token = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..].Trim() : null;
-            return o.Authenticator.Authenticate(token) is null
-                ? Error(StatusCodes.Status401Unauthorized, "unauthorized", "A valid device credential is required.")
-                : await next(ctx);
+            var device = o.Authenticator.Authenticate(token);
+            if (device is null) return Error(StatusCodes.Status401Unauthorized, "unauthorized", "A valid device credential is required.");
+            ctx.HttpContext.Items[DeviceItem] = device;
+            return await next(ctx);
         });
 
         authed.MapGet("/host/status", () => Results.Json(Status()));
 
         // The TV sees ids, titles and flags only; never the path or link behind a game.
+        object GameBody(GameEntry g, GameUpdate? update) => new
+        {
+            id = g.Id,
+            title = g.Title,
+            launchable = o.Games.IsLaunchable(g),
+            lastPlayedAt = g.LastPlayedAt,
+            artworkUrl = o.Artwork.Has(g) ? $"{ApiPrefix}/games/{g.Id}/artwork" : null,
+            updating = update is { Pending: false },
+            updatePending = update is { Pending: true },
+            updatePaused = update is { Paused: true },
+            updateProgress = update?.Percent,
+        };
+
         authed.MapGet("/games", () => Results.Json(new
         {
-            items = o.Games.Games.Select(g => new
-            {
-                id = g.Id,
-                title = g.Title,
-                launchable = o.Games.IsLaunchable(g),
-                lastPlayedAt = g.LastPlayedAt,
-            }),
+            items = o.Games.VisibleGames.Select(g => GameBody(g, o.Games.UpdateOf(g.Id))),
         }));
+
+        // One game with its update state read from the launcher's files right now (the list uses the last scan).
+        authed.MapGet("/games/{gameId}", (string gameId) =>
+            o.Games.Find(gameId) is { } g
+                ? Results.Json(GameBody(g, o.GameStatus.Read(g)))
+                : Error(404, "game_not_found", "That game is not on the PC any more."));
+
+        // Closes the game's programs on the PC. The streaming host cannot: a launcher-started game is not its child.
+        authed.MapPost("/games/{gameId}/stop", async (string gameId, CancellationToken ct) =>
+        {
+            if (o.Games.Find(gameId) is not { } g) return Error(404, "game_not_found", "That game is not on the PC any more.");
+            return await o.GameStopper.StopAsync(g, ct).ConfigureAwait(false) switch
+            {
+                GameStopResult.Stopped => Results.Json(new { status = "stopped" }),
+                GameStopResult.NotRunning => Results.Json(new { status = "not_running" }),
+                GameStopResult.Unsupported => Results.Json(new { status = "unsupported" }),
+                _ => Error(502, "stop_failed", "The game did not close.", retryable: true),
+            };
+        });
+
+        authed.MapGet("/games/{gameId}/artwork", (string gameId, HttpContext ctx) =>
+        {
+            var file = o.Games.Find(gameId) is { } g ? o.Artwork.Load(g) : null;
+            if (file is null) return Error(404, "artwork_not_found", "There is no picture for that game.");
+            ctx.Response.Headers.CacheControl = "private, max-age=86400";
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.Bytes(file.Bytes, file.ContentType);
+        });
 
         // No request body is read: the program to start comes from the PC catalog, never from the caller.
         authed.MapPost("/games/{gameId}/launch", (string gameId) =>
@@ -155,6 +197,23 @@ public static class CompanionApi
                 LaunchRejection.GameNotFound => Error(404, "game_not_found", "That game is not on the PC any more."),
                 LaunchRejection.Busy => Error(409, "host_busy", "A game is already starting or streaming.", retryable: true),
                 _ => Error(409, "host_not_ready", "The PC is not ready yet.", retryable: true),
+            };
+        });
+
+        // The TV's address comes from the connection, never from the body, so a TV cannot complete someone else's pairing.
+        authed.MapPost("/streaming/pairing", async (StreamPairingDto body, HttpContext ctx, CancellationToken ct) =>
+        {
+            if (!StreamPairingPin.IsValid(body.Pin)) return Error(400, "invalid_pin", "The PIN must be four digits.");
+            var remote = ctx.Connection.RemoteIpAddress;
+            if (remote is null || ctx.Items[DeviceItem] is not PairedDevice device) return Error(400, "invalid_request", "The request is malformed.");
+
+            return await o.StreamPairing.PairAsync(device, body.Pin!, remote, ct).ConfigureAwait(false) switch
+            {
+                StreamPairingOutcome.Paired => Results.Json(new { status = "paired" }),
+                StreamPairingOutcome.Unavailable => Error(503, "streaming_unavailable", "Streaming is not ready on the PC.", retryable: true),
+                StreamPairingOutcome.NoPairingRequest => Error(504, "pairing_request_missing", "The TV did not start its side of the pairing in time.", retryable: true),
+                StreamPairingOutcome.PinRefused => Error(422, "pin_refused", "The streaming host did not accept the PIN."),
+                _ => Error(409, "pairing_busy", "Another TV is being set up for streaming.", retryable: true),
             };
         });
 

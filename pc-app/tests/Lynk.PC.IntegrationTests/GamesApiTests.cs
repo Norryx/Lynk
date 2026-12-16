@@ -208,4 +208,123 @@ public class GamesApiTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await f.Http.SendAsync(f.Authed("/api/v1/games", token))).StatusCode);
     }
+
+    [Fact]
+    public async Task A_hidden_game_is_not_listed_and_cannot_be_launched_by_id()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        await f.Games.SetHiddenAsync(game.Id, true);
+
+        var list = await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)));
+        Assert.Empty(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await Launch(f, token, game.Id)).StatusCode);
+        Assert.Empty(f.Launcher.Started);
+
+        await f.Games.SetHiddenAsync(game.Id, false);
+        Assert.Single((await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)))).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task The_list_tells_the_tv_which_games_are_being_updated()
+    {
+        var (f, token, _) = await ReadyAsync();
+        await using var _ = f;
+        await f.Games.ImportAsync([new GameScanResult("steam", true, [
+            new DiscoveredGame("steam", "7", "Rocket League", GameKind.Uri, "steam://rungameid/7", new GameUpdate(12)),
+            new DiscoveredGame("steam", "8", "Hades", GameKind.Uri, "steam://rungameid/8"),
+        ])]);
+
+        var items = (await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)))).GetProperty("items").EnumerateArray().ToList();
+
+        var rocket = items.Single(i => i.GetProperty("title").GetString() == "Rocket League");
+        Assert.True(rocket.GetProperty("updating").GetBoolean());
+        Assert.Equal(12, rocket.GetProperty("updateProgress").GetInt32());
+        Assert.False(items.Single(i => i.GetProperty("title").GetString() == "Hades").GetProperty("updating").GetBoolean());
+    }
+
+    [Fact]
+    public async Task One_game_reports_its_update_state_read_at_that_moment()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        string Url() => $"/api/v1/games/{game.Id}";
+
+        var idle = await Json(await f.Http.SendAsync(f.Authed(Url(), token)));
+        Assert.False(idle.GetProperty("updating").GetBoolean());
+        Assert.False(idle.GetProperty("updatePending").GetBoolean());
+
+        f.Status.Updates[game.Id] = new GameUpdate(30);
+        var running = await Json(await f.Http.SendAsync(f.Authed(Url(), token)));
+        Assert.True(running.GetProperty("updating").GetBoolean());
+        Assert.Equal(30, running.GetProperty("updateProgress").GetInt32());
+        Assert.False(running.GetProperty("updatePaused").GetBoolean());
+
+        f.Status.Updates[game.Id] = new GameUpdate(null, Pending: true);
+        var pending = await Json(await f.Http.SendAsync(f.Authed(Url(), token)));
+        Assert.False(pending.GetProperty("updating").GetBoolean());
+        Assert.True(pending.GetProperty("updatePending").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Game_status_and_artwork_need_a_credential_and_hide_hidden_games()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        f.Artwork.Files[game.Id] = [1, 2, 3];
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}", null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}/artwork", null))).StatusCode);
+
+        await f.Games.SetHiddenAsync(game.Id, true);
+        Assert.Equal(HttpStatusCode.NotFound, (await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}", token))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}/artwork", token))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Artwork_is_served_as_an_image_and_advertised_only_when_it_exists()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        var listBefore = (await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)))).GetProperty("items")[0];
+        Assert.Equal(JsonValueKind.Null, listBefore.GetProperty("artworkUrl").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}/artwork", token))).StatusCode);
+
+        f.Artwork.Files[game.Id] = [1, 2, 3];
+        var url = (await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)))).GetProperty("items")[0].GetProperty("artworkUrl").GetString();
+        var response = await f.Http.SendAsync(f.Authed(url!, token));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType!.MediaType);
+        Assert.Equal([1, 2, 3], await response.Content.ReadAsByteArrayAsync());
+        Assert.False(url!.Contains("steam", StringComparison.OrdinalIgnoreCase) || url.Contains(':')); // an id only, never a path
+    }
+
+    [Fact]
+    public async Task Stopping_a_game_needs_a_credential_and_reports_what_happened()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        Task<HttpResponseMessage> Stop(string? t, string id) => f.Http.SendAsync(f.Authed($"/api/v1/games/{id}/stop", t, HttpMethod.Post));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Stop(null, game.Id)).StatusCode);
+        Assert.Empty(f.Stopper.Stopped);
+        Assert.Equal(HttpStatusCode.NotFound, (await Stop(token, "nope")).StatusCode);
+
+        foreach (var (result, status) in new[] { (GameStopResult.Stopped, "stopped"), (GameStopResult.NotRunning, "not_running"), (GameStopResult.Unsupported, "unsupported") })
+        {
+            f.Stopper.Result = result;
+            var response = await Stop(token, game.Id);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(status, (await Json(response)).GetProperty("status").GetString());
+        }
+
+        f.Stopper.Result = GameStopResult.Failed;
+        var failed = await Stop(token, game.Id);
+        Assert.Equal(HttpStatusCode.BadGateway, failed.StatusCode);
+        Assert.Equal("stop_failed", (await Json(failed)).GetProperty("code").GetString());
+
+        await f.Games.SetHiddenAsync(game.Id, true);
+        Assert.Equal(HttpStatusCode.NotFound, (await Stop(token, game.Id)).StatusCode); // a hidden game cannot be reached by id
+    }
 }

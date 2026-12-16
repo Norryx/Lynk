@@ -1,0 +1,151 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Lynk.PC.Core;
+using Microsoft.Extensions.Logging;
+
+namespace Lynk.PC.Infrastructure;
+
+public sealed record RunningProcess(int Id, string? Path, int SessionId);
+
+/// <summary>The operating system side of stopping a game, as an interface so the rules can be tested without killing anything.</summary>
+public interface IProcessControl
+{
+    IReadOnlyList<RunningProcess> List();
+
+    /// <summary>Asks the program to close its main window. False if it has none or the request could not be made.</summary>
+    bool RequestClose(int id);
+
+    bool Kill(int id);
+    bool IsRunning(int id);
+}
+
+public sealed partial class WindowsProcessControl : IProcessControl
+{
+    private const uint QueryLimitedInformation = 0x1000;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int pid);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint handle);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryFullProcessImageName(nint process, int flags, [Out] char[] name, ref int size);
+
+    /// <summary>The image path needs only limited rights, so it is readable even for programs protected by an anti-cheat.</summary>
+    private static string? ImagePath(int id)
+    {
+        var handle = OpenProcess(QueryLimitedInformation, false, id);
+        if (handle == 0) return null;
+        try
+        {
+            var buffer = new char[1024];
+            var size = buffer.Length;
+            return QueryFullProcessImageName(handle, 0, buffer, ref size) ? new string(buffer, 0, size) : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    public IReadOnlyList<RunningProcess> List()
+    {
+        var result = new List<RunningProcess>();
+        foreach (var p in Process.GetProcesses())
+        {
+            using (p)
+            {
+                try { result.Add(new RunningProcess(p.Id, ImagePath(p.Id), p.SessionId)); }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { /* it exited, or is not ours to see */ }
+            }
+        }
+        return result;
+    }
+
+    public bool RequestClose(int id)
+    {
+        try { using var p = Process.GetProcessById(id); return p.CloseMainWindow(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { return false; }
+    }
+
+    public bool Kill(int id)
+    {
+        try { using var p = Process.GetProcessById(id); p.Kill(); return true; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { return false; }
+    }
+
+    public bool IsRunning(int id)
+    {
+        try { using var p = Process.GetProcessById(id); return !p.HasExited; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { return false; }
+    }
+}
+
+/// <summary>
+/// Closes a game by the programs that run from its own files: for a Steam game everything started from its install folder, for a
+/// program added by path exactly that program. The folder comes from the launcher's manifest, never from a caller. It asks nicely
+/// first (closing the window lets the game save), then ends what is left. Services (session 0) and Lynk itself are never touched.
+/// </summary>
+public sealed class GameStopper(
+    GameScanners.SteamGameFiles steam,
+    IProcessControl processes,
+    TimeSpan? politeWait = null,
+    TimeSpan? forcedWait = null,
+    ILogger? logger = null) : IGameStopper
+{
+    public async Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default)
+    {
+        Func<string, bool>? belongs = BelongsTo(game);
+        if (belongs is null) return GameStopResult.Unsupported;
+
+        var own = Environment.ProcessId;
+        bool Targets(RunningProcess p) => p.Id != own && p.SessionId != 0 && p.Path is not null && belongs(p.Path);
+
+        var running = processes.List().Where(Targets).Select(p => p.Id).ToList();
+        if (running.Count == 0) return GameStopResult.NotRunning;
+        logger?.LogInformation("Closing a game: {Count} program(s)", running.Count);
+
+        foreach (var id in running) processes.RequestClose(id);
+        running = await WaitUntilGoneAsync(running, politeWait ?? TimeSpan.FromSeconds(6), cancellationToken).ConfigureAwait(false);
+
+        foreach (var id in running) processes.Kill(id);
+        running = await WaitUntilGoneAsync(running, forcedWait ?? TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+
+        if (running.Count > 0) logger?.LogWarning("{Count} program(s) of a game could not be closed", running.Count);
+        return running.Count == 0 ? GameStopResult.Stopped : GameStopResult.Failed;
+    }
+
+    private async Task<List<int>> WaitUntilGoneAsync(List<int> ids, TimeSpan limit, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + limit;
+        while (true)
+        {
+            ids = ids.Where(processes.IsRunning).ToList();
+            if (ids.Count == 0 || DateTime.UtcNow >= deadline) return ids;
+            await Task.Delay(100, ct).ConfigureAwait(false);
+        }
+    }
+
+    private Func<string, bool>? BelongsTo(GameEntry game)
+    {
+        if (game.Source == "steam")
+        {
+            if (steam.InstallDirectory(game) is not { } dir) return null;
+            var prefix = dir.TrimEnd('\\') + "\\";
+            return path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (game.Kind == GameKind.Executable)
+        {
+            // Exactly the program that was added, not its folder: it may be a shortcut target somewhere shared.
+            return path => string.Equals(path, game.Target, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return null;
+    }
+}

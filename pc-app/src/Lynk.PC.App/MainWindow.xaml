@@ -105,17 +105,33 @@
                     <StackPanel Margin="12">
                         <TextBlock Text="Games on the TV" FontWeight="SemiBold" FontSize="16" />
                         <TextBlock TextWrapping="Wrap" Margin="0,4,0,8" Foreground="#333333"
-                                   Text="Games you add here appear in the TV library. The TV can only start games from this list." />
+                                   Text="Lynk finds games installed through Steam, Epic Games and GOG and shows them on the TV. Hide the ones you do not want there. The TV can only start games from this list." />
+                        <Button Content="Find games again" Command="{Binding FindGamesCommand}" HorizontalAlignment="Left"
+                                Padding="16,4" Margin="0,0,0,10" />
                         <ItemsControl ItemsSource="{Binding Games}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel Margin="0,0,0,6">
+                                        <Button DockPanel.Dock="Right" Content="{Binding HideButtonText}" Padding="12,2" MinWidth="100" Margin="6,0,0,0"
+                                                Command="{Binding DataContext.ToggleHiddenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" />
                                         <Button DockPanel.Dock="Right" Content="Remove" Padding="12,2" MinWidth="80"
                                                 Command="{Binding DataContext.RemoveGameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}" />
+                                                CommandParameter="{Binding}">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RemoveButtonText}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
                                         <StackPanel>
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding Kind}" Foreground="#555555" />
+                                            <TextBlock Text="{Binding Description}" Foreground="#555555" />
                                             <TextBlock Text="{Binding Detail}" Foreground="#555555" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DockPanel>

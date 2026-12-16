@@ -45,6 +45,51 @@ internal sealed class FakeLauncher : IGameLauncher
     }
 }
 
+/// <summary>Live update state per game id, set by the test.</summary>
+internal sealed class FakeStatus : IGameStatusReader
+{
+    public Dictionary<string, GameUpdate?> Updates { get; } = [];
+    public GameUpdate? Read(GameEntry game) => Updates.GetValueOrDefault(game.Id);
+}
+
+internal sealed class FakeArtwork : IGameArtwork
+{
+    public Dictionary<string, byte[]> Files { get; } = [];
+    public bool Has(GameEntry game) => Files.ContainsKey(game.Id);
+    public GameArtworkFile? Load(GameEntry game) => Files.TryGetValue(game.Id, out var b) ? new GameArtworkFile(b, "image/jpeg") : null;
+}
+
+internal sealed class FakeStopper : IGameStopper
+{
+    public GameStopResult Result { get; set; } = GameStopResult.Stopped;
+    public List<string> Stopped { get; } = [];
+    public Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default)
+    {
+        Stopped.Add(game.Id);
+        return Task.FromResult(Result);
+    }
+}
+
+/// <summary>Records what the bridge was asked and answers with a chosen outcome.</summary>
+internal sealed class FakeStreamPairing : IStreamPairing
+{
+    public StreamPairingOutcome Outcome { get; set; } = StreamPairingOutcome.Paired;
+    public List<(PairedDevice Device, string Pin, IPAddress Address)> Calls { get; } = [];
+    public List<string> Unpaired { get; } = [];
+
+    public Task<StreamPairingOutcome> PairAsync(PairedDevice device, string pin, IPAddress tvAddress, CancellationToken ct)
+    {
+        Calls.Add((device, pin, tvAddress));
+        return Task.FromResult(Outcome);
+    }
+
+    public Task<bool> UnpairAsync(string deviceId, CancellationToken ct)
+    {
+        Unpaired.Add(deviceId);
+        return Task.FromResult(true);
+    }
+}
+
 /// <summary>A real Kestrel host on loopback with a real identity certificate, and a TV-side HTTP client.</summary>
 internal sealed class ApiFixture : IAsyncDisposable
 {
@@ -59,6 +104,10 @@ internal sealed class ApiFixture : IAsyncDisposable
     public GameCatalog Games { get; }
     public FakeLauncher Launcher { get; } = new();
     public LaunchService Launches { get; }
+    public FakeStreamPairing StreamPairing { get; } = new();
+    public FakeStatus Status { get; } = new();
+    public FakeArtwork Artwork { get; } = new();
+    public FakeStopper Stopper { get; } = new();
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -75,7 +124,7 @@ internal sealed class ApiFixture : IAsyncDisposable
         _app = CompanionApi.Build(new CompanionApiOptions(
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
-            new DeviceAuthenticator(Devices), Games, Launches, IPAddress.Loopback, Port: 0));
+            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0));
 
         var handler = new HttpClientHandler
         {

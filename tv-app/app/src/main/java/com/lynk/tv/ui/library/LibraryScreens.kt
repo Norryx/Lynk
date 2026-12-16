@@ -1,6 +1,15 @@
 package com.lynk.tv.ui.library
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +44,7 @@ import com.lynk.tv.LibraryUi
 import com.lynk.tv.R
 import com.lynk.tv.library.LaunchProblem
 import com.lynk.tv.library.LaunchUi
+import com.lynk.tv.library.QuitState
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.ui.LynkButton
 import com.lynk.tv.ui.RequestFocusWhenChanged
@@ -45,6 +55,11 @@ object LibraryTags {
     const val Retry = "library_retry"
     const val Back = "library_back"
     const val CheckAgain = "library_check_again"
+    const val QuitGame = "stream_quit_game"
+    const val LeaveRunning = "stream_leave_running"
+    const val QuitRunning = "stream_quit_running"
+    const val UpdateProgress = "update_progress"
+    const val Artwork = "game_artwork"
 }
 
 @Composable
@@ -63,7 +78,14 @@ private fun Body(text: String, modifier: Modifier = Modifier, color: androidx.co
     Text(text, fontSize = 20.sp, color = color, modifier = modifier)
 
 @Composable
-fun LibraryScreen(state: LibraryUi, onLaunch: (GameDto) -> Unit, onRetry: () -> Unit, onBack: () -> Unit) {
+fun LibraryScreen(
+    state: LibraryUi,
+    onLaunch: (GameDto) -> Unit,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    /** Loads the preview picture of a game, or null when there is none. Suspends while it is fetched. */
+    artwork: suspend (GameDto) -> ImageBitmap? = { null },
+) {
     val first = remember { FocusRequester() }
     RequestFocusWhenChanged(state, first)
 
@@ -87,7 +109,7 @@ fun LibraryScreen(state: LibraryUi, onLaunch: (GameDto) -> Unit, onRetry: () -> 
                             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                                 games.forEachIndexed { col, game ->
                                     GameTile(
-                                        game, { onLaunch(game) },
+                                        game, { onLaunch(game) }, artwork,
                                         Modifier.then(if (row == 0 && col == 0) Modifier.focusRequester(first) else Modifier),
                                     )
                                 }
@@ -119,7 +141,8 @@ fun LibraryScreen(state: LibraryUi, onLaunch: (GameDto) -> Unit, onRetry: () -> 
 enum class LibraryProblemKind { Unreachable, IdentityChanged, Failed }
 
 @Composable
-private fun GameTile(game: GameDto, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun GameTile(game: GameDto, onClick: () -> Unit, artwork: suspend (GameDto) -> ImageBitmap?, modifier: Modifier = Modifier) {
+    val picture by produceState<ImageBitmap?>(null, game.id, game.artworkUrl) { value = artwork(game) }
     val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
@@ -143,13 +166,40 @@ private fun GameTile(game: GameDto, onClick: () -> Unit, modifier: Modifier = Mo
                 Modifier.size(width = 208.dp, height = 96.dp).background(LynkColors.CardBorder, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(initials(game.title), fontSize = 36.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary)
+                val image = picture
+                if (image != null) {
+                    Image(
+                        image, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(width = 208.dp, height = 96.dp).clip(RoundedCornerShape(10.dp)).testTag(LibraryTags.Artwork),
+                    )
+                } else {
+                    Text(initials(game.title), fontSize = 36.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary)
+                }
             }
             Text(game.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!game.launchable) {
                 Text(stringResource(R.string.library_not_found_on_pc), fontSize = 14.sp, color = LynkColors.StatusProgress)
+            } else if (game.updating) {
+                Text(
+                    if (game.updateProgress != null) stringResource(R.string.library_updating_progress, game.updateProgress)
+                    else stringResource(R.string.library_updating),
+                    fontSize = 14.sp, color = LynkColors.StatusProgress,
+                )
+            } else if (game.updatePending) {
+                Text(stringResource(R.string.library_update_available), fontSize = 14.sp, color = LynkColors.StatusProgress)
             }
         }
+    }
+}
+
+/** A plain bar: the filled part plus the number below it, so progress never depends on color alone. */
+@Composable
+private fun ProgressBar(percent: Int?, modifier: Modifier = Modifier) {
+    Box(modifier.height(16.dp).background(LynkColors.CardBorder, RoundedCornerShape(8.dp))) {
+        Box(
+            Modifier.fillMaxHeight().fillMaxWidth((percent ?: 0).coerceIn(0, 100) / 100f)
+                .background(LynkColors.FocusRing, RoundedCornerShape(8.dp)),
+        )
     }
 }
 
@@ -163,7 +213,15 @@ internal fun initials(title: String): String {
 }
 
 @Composable
-fun LaunchScreen(state: LaunchUi, onCancel: () -> Unit, onRetry: () -> Unit, onBackToLibrary: () -> Unit) {
+fun LaunchScreen(
+    state: LaunchUi,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+    onBackToLibrary: () -> Unit,
+    onQuitGame: () -> Unit = {},
+    onLeaveRunning: () -> Unit = {},
+    onQuitRunning: () -> Unit = {},
+) {
     val primary = remember { FocusRequester() }
     RequestFocusWhenChanged(state, primary)
 
@@ -171,6 +229,47 @@ fun LaunchScreen(state: LaunchUi, onCancel: () -> Unit, onRetry: () -> Unit, onB
         LaunchUi.Idle, LaunchUi.Unauthorized -> Unit
         is LaunchUi.Starting -> Page(stringResource(R.string.launch_starting, state.title)) {
             Body(stringResource(R.string.launch_starting_hint))
+            LynkButton(stringResource(R.string.cancel), onCancel, Modifier.focusRequester(primary).testTag(LibraryTags.Back))
+        }
+        // The stream screen is on top; this page only shows if it closes before the state moves on.
+        is LaunchUi.Streaming -> Page(stringResource(R.string.stream_connecting, state.title)) {}
+        is LaunchUi.Ended -> Page(stringResource(R.string.stream_ended_title, state.title)) {
+            when (state.quit) {
+                QuitState.Quitting -> Body(stringResource(R.string.stream_quitting))
+                QuitState.Asking, QuitState.Failed -> {
+                    Body(
+                        stringResource(if (state.quit == QuitState.Failed) R.string.stream_quit_failed else R.string.stream_ended_hint),
+                        Modifier.width(900.dp),
+                        if (state.quit == QuitState.Failed) LynkColors.StatusError else LynkColors.TextSecondary,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        // Leaving the game running is the safe answer, so it has focus: a double press loses nothing.
+                        LynkButton(stringResource(R.string.stream_leave_running), onLeaveRunning, Modifier.focusRequester(primary).testTag(LibraryTags.LeaveRunning))
+                        LynkButton(
+                            stringResource(if (state.quit == QuitState.Failed) R.string.library_retry else R.string.stream_quit_game),
+                            onQuitGame, Modifier.testTag(LibraryTags.QuitGame),
+                        )
+                    }
+                }
+            }
+        }
+        is LaunchUi.Updating -> Page(stringResource(R.string.launch_updating_title, state.title)) {
+            val percent = state.progress
+            Body(
+                stringResource(
+                    when {
+                        state.paused -> R.string.launch_updating_paused
+                        state.waitingToStart -> R.string.launch_updating_waiting
+                        else -> R.string.launch_updating_hint
+                    },
+                ),
+                Modifier.width(900.dp),
+            )
+            ProgressBar(percent, Modifier.width(900.dp).testTag(LibraryTags.UpdateProgress))
+            Text(
+                if (percent != null) stringResource(R.string.launch_updating_percent, percent) else stringResource(R.string.launch_updating_unknown),
+                fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextPrimary,
+            )
             LynkButton(stringResource(R.string.cancel), onCancel, Modifier.focusRequester(primary).testTag(LibraryTags.Back))
         }
         is LaunchUi.Running -> Page(stringResource(R.string.launch_running, state.title)) {
@@ -188,12 +287,18 @@ fun LaunchScreen(state: LaunchUi, onCancel: () -> Unit, onRetry: () -> Unit, onB
                     LaunchProblem.Unreachable -> stringResource(R.string.launch_unreachable)
                     LaunchProblem.IdentityChanged -> stringResource(R.string.launch_identity)
                     LaunchProblem.Failed -> stringResource(R.string.launch_generic)
+                    LaunchProblem.StreamingNotReady -> stringResource(R.string.launch_streaming_not_ready)
+                    LaunchProblem.SetupFailed -> stringResource(R.string.launch_setup_failed)
+                    LaunchProblem.GameNotShared -> stringResource(R.string.launch_not_shared, state.title)
+                    LaunchProblem.OtherGameRunning -> stringResource(R.string.launch_other_running)
                 },
                 Modifier.width(900.dp), LynkColors.StatusError,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 // A removed game cannot be retried; everything else can.
-                if (state.problem != LaunchProblem.GameRemoved) {
+                if (state.problem == LaunchProblem.OtherGameRunning) {
+                    LynkButton(stringResource(R.string.launch_quit_running, state.title), onQuitRunning, Modifier.focusRequester(primary).testTag(LibraryTags.QuitRunning))
+                } else if (state.problem != LaunchProblem.GameRemoved) {
                     LynkButton(stringResource(R.string.library_retry), onRetry, Modifier.focusRequester(primary).testTag(LibraryTags.Retry))
                 }
                 LynkButton(

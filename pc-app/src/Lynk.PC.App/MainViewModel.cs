@@ -10,7 +10,13 @@ namespace Lynk.PC.App;
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
 public sealed record DeviceItem(string Id, string Name, string PairedAt);
 public sealed record CheckItem(string Title, string Status, string Detail);
-public sealed record GameItem(string Id, string Title, string Kind, string Detail);
+public sealed record GameItem(string Id, string Title, string Kind, string Detail, string Origin, bool Hidden, string UpdateText = "")
+{
+    public string Description => (Origin.Length == 0 ? Kind : Origin + " - " + Kind)
+        + (UpdateText.Length > 0 ? " - " + UpdateText : "") + (Hidden ? " - hidden from the TV" : "");
+    public string HideButtonText => Hidden ? "Show on TV" : "Hide from TV";
+    public string RemoveButtonText => Origin.Length == 0 ? "Remove" : "";
+}
 
 /// <summary>Actions the window needs from the host application, kept as delegates so the view model stays testable.</summary>
 public sealed record MainViewModelServices(
@@ -26,7 +32,9 @@ public sealed record MainViewModelServices(
     Func<string?> PickProgram,
     Func<(string User, string Password)?> GetStreamingLogin,
     Action OpenStreamingAdmin,
-    Action<string> CopyText);
+    Action<string> CopyText,
+    Func<string, Task> UnpairStreamingDevice,
+    Func<Task<bool>> ScanGames);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -159,10 +167,25 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Games.Add(new GameItem(g.Id, g.Title,
                 g.Kind == GameKind.Executable ? "Program" : "Launcher link",
-                _s.Games.IsLaunchable(g) ? g.Target : g.Target + " (file not found)"));
+                _s.Games.IsLaunchable(g) ? g.Target : g.Target + " (file not found)",
+                OriginName(g.Source), g.Hidden, UpdateText(_s.Games.UpdateOf(g.Id))));
         }
         HasNoGames = Games.Count == 0;
     }
+
+    public static string UpdateText(GameUpdate? update) => update is null ? ""
+        : update.Pending ? "update available"
+        : (update.Paused ? "update paused" : "updating") + (update.Percent is { } p ? $" {p}%" : "");
+
+    /// <summary>Empty for a game added by hand; otherwise the launcher it was found in.</summary>
+    public static string OriginName(string? source) => source switch
+    {
+        null => "",
+        "steam" => "Steam",
+        "epic" => "Epic Games",
+        "gog" => "GOG",
+        var other => other,
+    };
 
     public static string DescribeGameError(GameValidationError error) => error switch
     {
@@ -207,6 +230,27 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task ToggleHiddenAsync(GameItem item)
+    {
+        try
+        {
+            await _s.Games.SetHiddenAsync(item.Id, !item.Hidden);
+            GameMessage = item.Hidden ? $"{item.Title} is shown on the TV again." : $"{item.Title} is hidden from the TV.";
+        }
+        catch (IOException ex)
+        {
+            GameMessage = $"Could not save the game list: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task FindGamesAsync()
+    {
+        GameMessage = "Looking for games in Steam, Epic Games and GOG.";
+        GameMessage = await _s.ScanGames() ? "The game list was updated." : "No new games found.";
+    }
+
+    [RelayCommand]
     private async Task RemoveGameAsync(GameItem item)
     {
         try
@@ -239,6 +283,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _s.Devices.Remove(item.Id);
         RefreshDevices();
+        // The streaming host keeps its own trust in the TV; without this the revoked TV could still stream. Failures are logged, not blocking.
+        _ = _s.UnpairStreamingDevice(item.Id);
     }
 
     [RelayCommand(CanExecute = nameof(CanRetry))]

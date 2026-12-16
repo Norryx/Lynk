@@ -333,7 +333,14 @@ internal sealed class FakeSunshine : IAsyncDisposable
     public List<JsonObject> Apps { get; } = [];
     public string? LastPin { get; private set; }
     public string? LastPairingId { get; private set; }
+    public string? LastName { get; private set; }
     public List<(string Id, string Address)> Pending { get; } = [];
+    public List<(string Uuid, string Name)> Clients { get; } = [];
+    /// <summary>What the host saw, in order: "unpair:uuid" and "pin:pin".</summary>
+    public List<string> Events { get; } = [];
+    /// <summary>When set, a pending pairing appears for this address after the delay (the TV starting late).</summary>
+    public (string Id, string Address, TimeSpan After)? PendingAppearsLater { get; set; }
+    public DateTime StartedAt { get; } = DateTime.UtcNow;
     public TimeSpan PinDelay { get; set; }
     public int Port { get; }
 
@@ -365,7 +372,26 @@ internal sealed class FakeSunshine : IAsyncDisposable
             return Results.Json(new { status = true });
         });
         _app.MapDelete("/api/apps/{index:int}", (int index) => { Apps.RemoveAt(index); return Results.Json(new { status = true }); });
-        _app.MapGet("/api/pin", () => Results.Json(new { pairings = Pending.Select(p => new { id = p.Id, address = p.Address, name = "Chromecast" }) }));
+        _app.MapGet("/api/pin", () =>
+        {
+            if (PendingAppearsLater is { } later && DateTime.UtcNow - StartedAt >= later.After && !Pending.Any(p => p.Id == later.Id))
+            {
+                Pending.Add((later.Id, later.Address));
+            }
+            return Results.Json(new { pairings = Pending.Select(p => new { id = p.Id, address = p.Address, name = "Chromecast" }) });
+        });
+        _app.MapGet("/api/clients/list", () => Results.Json(new
+        {
+            status = true,
+            named_certs = Clients.Select(c => new { name = c.Name, uuid = c.Uuid, enabled = true }),
+        }));
+        _app.MapPost("/api/clients/unpair", async (HttpRequest r) =>
+        {
+            var uuid = (string?)JsonNode.Parse(await new StreamReader(r.Body).ReadToEndAsync())!["uuid"];
+            Clients.RemoveAll(c => c.Uuid == uuid);
+            Events.Add("unpair:" + uuid);
+            return Results.Json(new { status = true });
+        });
         _app.MapPost("/api/pin", async (HttpRequest r) =>
         {
             var body = JsonNode.Parse(await new StreamReader(r.Body).ReadToEndAsync())!;
@@ -375,6 +401,8 @@ internal sealed class FakeSunshine : IAsyncDisposable
             if (PinDelay > TimeSpan.Zero) await Task.Delay(PinDelay);
             LastPin = (string?)body["pin"];
             LastPairingId = id;
+            LastName = (string?)body["name"];
+            Events.Add("pin:" + LastPin);
             return Results.Json(new { status = true });
         });
         _app.StartAsync().GetAwaiter().GetResult();
@@ -514,5 +542,147 @@ public class SunshineClientTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+}
+
+public class StreamPairingBridgeTests
+{
+    private static readonly PairedDevice Tv = new("0123456789abcdef", "Bedroom TV", "hash", DateTimeOffset.UnixEpoch);
+    private static readonly System.Net.IPAddress TvAddress = System.Net.IPAddress.Parse("192.168.100.84");
+
+    private static StreamPairingBridge Bridge(FakeSunshine host, TimeSpan? wait = null)
+        => new(() => host.Client("lynk", "pw"), wait ?? TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(50));
+
+    [Fact]
+    public async Task Sends_the_pin_for_the_pairing_from_the_tvs_address_under_a_name_derived_from_its_id()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Pending.Add((new string('b', 32), "192.168.100.50"));
+        host.Pending.Add((new string('a', 32), "192.168.100.84"));
+
+        var outcome = await Bridge(host).PairAsync(Tv, "4321", TvAddress, default);
+
+        Assert.Equal(StreamPairingOutcome.Paired, outcome);
+        Assert.Equal(new string('a', 32), host.LastPairingId);
+        Assert.Equal("4321", host.LastPin);
+        Assert.Equal("Lynk-0123456789abcdef", host.LastName);
+    }
+
+    [Fact]
+    public async Task Matches_an_ipv4_mapped_address_to_the_plain_one()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Pending.Add((new string('a', 32), "::ffff:192.168.100.84"));
+
+        var outcome = await Bridge(host).PairAsync(Tv, "4321", TvAddress.MapToIPv6(), default);
+
+        Assert.Equal(StreamPairingOutcome.Paired, outcome);
+    }
+
+    [Fact]
+    public async Task Waits_for_a_pairing_that_shows_up_late()
+    {
+        await using var host = new FakeSunshine("lynk", "pw") { PendingAppearsLater = (new string('c', 32), "192.168.100.84", TimeSpan.FromMilliseconds(400)) };
+
+        var outcome = await Bridge(host).PairAsync(Tv, "1111", TvAddress, default);
+
+        Assert.Equal(StreamPairingOutcome.Paired, outcome);
+        Assert.Equal(new string('c', 32), host.LastPairingId);
+    }
+
+    [Fact]
+    public async Task Gives_up_when_the_tv_never_starts_pairing_and_sends_no_pin()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Pending.Add((new string('b', 32), "192.168.100.50"));
+
+        var outcome = await Bridge(host, TimeSpan.FromMilliseconds(300)).PairAsync(Tv, "1111", TvAddress, default);
+
+        Assert.Equal(StreamPairingOutcome.NoPairingRequest, outcome);
+        Assert.Null(host.LastPin);
+    }
+
+    [Fact]
+    public async Task Removes_stale_entries_of_that_tv_only_and_before_the_pin_is_sent()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Clients.Add(("old-1", "Lynk-0123456789abcdef"));
+        host.Clients.Add(("old-2", "Lynk-0123456789abcdef"));
+        host.Clients.Add(("other", "Lynk-ffffffffffffffff"));
+        host.Clients.Add(("mine", "Moonlight on my phone"));
+        host.Pending.Add((new string('a', 32), "192.168.100.84"));
+
+        var outcome = await Bridge(host).PairAsync(Tv, "4321", TvAddress, default);
+
+        Assert.Equal(StreamPairingOutcome.Paired, outcome);
+        Assert.Equal(["unpair:old-1", "unpair:old-2", "pin:4321"], host.Events);
+        Assert.Equal(["other", "mine"], host.Clients.Select(c => c.Uuid));
+    }
+
+    [Fact]
+    public async Task Reports_a_refused_pin()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Pending.Add(("short", "192.168.100.84")); // the host answers 400 for an id of the wrong form
+
+        Assert.Equal(StreamPairingOutcome.PinRefused, await Bridge(host).PairAsync(Tv, "1111", TvAddress, default));
+        Assert.Null(host.LastPin);
+    }
+
+    [Fact]
+    public async Task An_unreachable_streaming_host_is_unavailable()
+    {
+        FakeSunshine host = new("lynk", "pw");
+        var port = host.Port;
+        var der = host.Certificate.RawData;
+        var bridge = new StreamPairingBridge(() => new SunshineClient(new Uri($"https://127.0.0.1:{port}"), "lynk", "pw", der),
+            TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(50));
+        await host.DisposeAsync();
+
+        Assert.Equal(StreamPairingOutcome.Unavailable, await bridge.PairAsync(Tv, "1111", TvAddress, default));
+    }
+
+    [Fact]
+    public async Task No_client_at_all_is_unavailable()
+    {
+        var bridge = new StreamPairingBridge(() => null);
+
+        Assert.Equal(StreamPairingOutcome.Unavailable, await bridge.PairAsync(Tv, "1111", TvAddress, default));
+    }
+
+    [Fact]
+    public async Task A_second_pairing_while_one_waits_is_busy()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        var bridge = Bridge(host, TimeSpan.FromSeconds(3));
+        var first = bridge.PairAsync(Tv, "1111", TvAddress, default);
+        await Task.Delay(300);
+
+        Assert.Equal(StreamPairingOutcome.Busy, await bridge.PairAsync(Tv, "2222", TvAddress, default));
+        host.Pending.Add((new string('a', 32), "192.168.100.84"));
+        Assert.Equal(StreamPairingOutcome.Paired, await first);
+    }
+
+    [Fact]
+    public async Task Revoking_a_tv_unpairs_its_entries_and_nobody_elses()
+    {
+        await using var host = new FakeSunshine("lynk", "pw");
+        host.Clients.Add(("a", "Lynk-0123456789abcdef"));
+        host.Clients.Add(("b", "Lynk-ffffffffffffffff"));
+
+        Assert.True(await Bridge(host).UnpairAsync("0123456789abcdef", default));
+
+        Assert.Equal(["b"], host.Clients.Select(c => c.Uuid));
+    }
+
+    [Fact]
+    public void The_pin_must_be_exactly_four_digits()
+    {
+        Assert.True(StreamPairingPin.IsValid("0042"));
+        Assert.False(StreamPairingPin.IsValid("042"));
+        Assert.False(StreamPairingPin.IsValid("00420"));
+        Assert.False(StreamPairingPin.IsValid("12a4"));
+        Assert.False(StreamPairingPin.IsValid("\u0661\u0662\u0663\u0664")); // Arabic-Indic digits are not accepted
+        Assert.False(StreamPairingPin.IsValid(null));
     }
 }

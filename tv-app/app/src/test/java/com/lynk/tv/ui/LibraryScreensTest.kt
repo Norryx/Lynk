@@ -4,6 +4,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.pressKey
 import com.lynk.tv.LibraryUi
 import com.lynk.tv.library.LaunchProblem
 import com.lynk.tv.library.LaunchUi
+import com.lynk.tv.library.QuitState
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.ui.library.LaunchScreen
 import com.lynk.tv.ui.library.LibraryProblemKind
@@ -120,5 +124,118 @@ class LibraryScreensTest {
         assertEquals("DE", initials("Doom Eternal"))
         assertEquals("HA", initials("hades"))
         assertEquals("?", initials("   "))
+    }
+
+    @Test
+    fun after_a_stream_the_safe_answer_has_focus_and_both_answers_work_with_the_remote() {
+        var quit = 0
+        var left = 0
+        rule.setContent {
+            LynkTheme { LaunchScreen(LaunchUi.Ended("Hades", QuitState.Asking), {}, {}, {}, onQuitGame = { quit++ }, onLeaveRunning = { left++ }) }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Hades").assertExists()
+        rule.onNodeWithTag(LibraryTags.LeaveRunning).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, left)
+
+        rule.onNodeWithTag(LibraryTags.LeaveRunning).performKeyInput { pressKey(Key.DirectionRight) }
+        rule.onNodeWithTag(LibraryTags.QuitGame).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, quit)
+    }
+
+    @Test
+    fun a_failed_quit_says_so_and_offers_another_try() {
+        var quit = 0
+        rule.setContent {
+            LynkTheme { LaunchScreen(LaunchUi.Ended("Hades", QuitState.Failed), {}, {}, {}, onQuitGame = { quit++ }) }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("The game could not be closed. Try again, or leave it running.").assertExists()
+        rule.onNodeWithTag(LibraryTags.LeaveRunning).performKeyInput { pressKey(Key.DirectionRight) }
+        rule.onNodeWithTag(LibraryTags.QuitGame).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, quit)
+    }
+
+    @Test
+    fun while_the_game_closes_there_is_a_message_and_no_buttons() {
+        rule.setContent { LynkTheme { LaunchScreen(LaunchUi.Ended("Hades", QuitState.Quitting), {}, {}, {}) } }
+
+        rule.onNodeWithText("Closing the game on your PC.").assertExists()
+        rule.onNodeWithTag(LibraryTags.QuitGame).assertDoesNotExist()
+    }
+
+    @Test
+    fun another_running_game_offers_to_close_it_first() {
+        var closed = 0
+        rule.setContent {
+            LynkTheme {
+                LaunchScreen(LaunchUi.Problem("Hades", LaunchProblem.OtherGameRunning), {}, {}, {}, onQuitRunning = { closed++ })
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Another game is still running on your PC.").assertExists()
+        rule.onNodeWithTag(LibraryTags.QuitRunning).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, closed)
+    }
+
+    @Test
+    fun an_updating_game_shows_its_progress_on_the_tile() {
+        rule.setContent {
+            LynkTheme {
+                LibraryScreen(LibraryUi.Loaded(listOf(GameDto("r", "Rocket League", updating = true, updateProgress = 12))), {}, {}, {})
+            }
+        }
+        rule.onNodeWithText("Updating 12%").assertExists()
+    }
+
+    @Test
+    fun a_game_that_needs_an_update_says_so_on_its_tile() {
+        rule.setContent {
+            LynkTheme { LibraryScreen(LibraryUi.Loaded(listOf(GameDto("r", "Rocket League", updatePending = true))), {}, {}, {}) }
+        }
+        rule.onNodeWithText("Update needed").assertExists()
+    }
+
+    @Test
+    fun the_update_screen_shows_the_percentage_and_only_offers_to_cancel() {
+        var cancelled = 0
+        rule.setContent {
+            LynkTheme { LaunchScreen(LaunchUi.Updating("Rocket League", 42, paused = false, waitingToStart = false), { cancelled++ }, {}, {}) }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Updating Rocket League").assertExists()
+        rule.onNodeWithText("42%").assertExists()
+        rule.onNodeWithTag(LibraryTags.UpdateProgress).assertExists()
+        rule.onNodeWithTag(LibraryTags.Back).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun the_update_screen_explains_waiting_and_paused_states() {
+        rule.setContent {
+            LynkTheme { LaunchScreen(LaunchUi.Updating("Rocket League", null, paused = true, waitingToStart = false), {}, {}, {}) }
+        }
+        rule.onNodeWithText("The update is paused. Resume it in Steam on your PC.").assertExists()
+    }
+
+    @Test
+    fun a_tile_shows_the_preview_picture_when_the_pc_has_one() {
+        val picture = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        rule.setContent {
+            LynkTheme {
+                LibraryScreen(
+                    LibraryUi.Loaded(listOf(GameDto("a", "Hades", artworkUrl = "/api/v1/games/a/artwork"), GameDto("b", "Doom"))),
+                    {}, {}, {}, artwork = { if (it.id == "a") picture else null },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onAllNodesWithTag(LibraryTags.Artwork, useUnmergedTree = true).assertCountEquals(1) // Doom keeps its initials
+        rule.onNodeWithText("DO").assertExists()
     }
 }

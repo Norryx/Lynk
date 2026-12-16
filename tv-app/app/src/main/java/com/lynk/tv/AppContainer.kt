@@ -7,8 +7,12 @@ import com.lynk.tv.discovery.HostDiscovery
 import com.lynk.tv.logging.AppLog
 import com.lynk.tv.logging.FileLogSink
 import com.lynk.tv.pairing.KeystoreSecretBox
+import com.lynk.tv.pairing.PairedHostCertificates
 import com.lynk.tv.pairing.PairedHostStore
 import com.lynk.tv.settings.SettingsRepository
+import com.lynk.tv.stream.MoonlightEngine
+import com.lynk.tv.stream.StreamCoordinator
+import com.lynk.tv.stream.StreamSetup
 import java.io.File
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
@@ -21,6 +25,8 @@ class AppContainer(context: Context) {
     val diagnostics = DiagnosticExporter(context, logSink)
     val pairedHost = PairedHostStore(context.pairingDataStore, KeystoreSecretBox())
     val discovery = HostDiscovery(context)
+    val streamEngine = MoonlightEngine(context)
+    val streams = StreamCoordinator(streamEngine, PairedHostCertificates(pairedHost)) { api -> StreamSetup(api, streamEngine) }
 
     init {
         AppLog.install(logSink)

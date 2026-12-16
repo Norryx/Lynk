@@ -32,6 +32,22 @@ class FakePc(
     var lastLaunchBody: String? = null
     private var launchPolls = 0
 
+    /** What successive reads of one game's status return, the last repeating: "idle", "pending", "updating:30" or "paused:30". */
+    @Volatile var updateSteps: List<String> = listOf("idle")
+    private var statusPolls = 0
+
+    /** Ids of the games the TV asked to close, and what the PC answers: "stopped", "not_running", or "fail". */
+    val stopped = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var stopAnswer: String = "stopped"
+
+    /** The picture served for any game, or null for none (404). */
+    @Volatile var artwork: ByteArray? = null
+
+    /** The PIN the TV sent to the streaming pairing call, and the error code to answer with instead of success (with its status). */
+    @Volatile var lastStreamingPin: String? = null
+    @Volatile var streamingRejection: Pair<Int, String>? = null
+    @Volatile var streamingDelayMs: Long = 0
+
     val fingerprint: String = PairingCrypto.sha256Hex(cert.certificate.encoded)
     val credential = "ab".repeat(32)
     var lastCode: String? = null
@@ -72,11 +88,11 @@ class FakePc(
 
         when {
             path == "/api/v1/health" ->
-                reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"ready","apiVersion":"0.3.0","activeSessionId":null}""")
+                reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"ready","apiVersion":"0.4.3","activeSessionId":null}""")
 
             path == "/api/v1/host/status" ->
                 if (auth == "Bearer $credential") {
-                    reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"streaming","apiVersion":"0.3.0","activeSessionId":"s1"}""")
+                    reply(ex, 200, """{"hostId":"host-1","displayName":"Test PC","state":"streaming","apiVersion":"0.4.3","activeSessionId":"s1"}""")
                 } else {
                     error(ex, 401, "unauthorized")
                 }
@@ -94,6 +110,43 @@ class FakePc(
                         """{"id":"$id","title":"$title","launchable":$ok,"lastPlayedAt":null}"""
                     }}]}""")
 
+            path.startsWith("/api/v1/games/") && path.endsWith("/stop") ->
+                if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else {
+                    val id = path.removePrefix("/api/v1/games/").removeSuffix("/stop")
+                    if (games.none { it.first == id }) error(ex, 404, "game_not_found") else {
+                        stopped += id
+                        if (stopAnswer == "fail") error(ex, 502, "stop_failed") else reply(ex, 200, """{"status":"$stopAnswer"}""")
+                    }
+                }
+
+            path.startsWith("/api/v1/games/") && path.endsWith("/artwork") ->
+                if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else {
+                    val bytes = artwork
+                    if (bytes == null) error(ex, 404, "artwork_not_found") else {
+                        ex.responseHeaders.add("Content-Type", "image/jpeg")
+                        ex.sendResponseHeaders(200, bytes.size.toLong())
+                        ex.responseBody.use { it.write(bytes) }
+                        ex.close()
+                    }
+                }
+
+            path.startsWith("/api/v1/games/") && !path.removePrefix("/api/v1/games/").contains('/') ->
+                if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else {
+                    val id = path.removePrefix("/api/v1/games/")
+                    val title = games.firstOrNull { it.first == id }?.second
+                    if (title == null) error(ex, 404, "game_not_found") else {
+                        val step = updateSteps[minOf(statusPolls++, updateSteps.size - 1)]
+                        val kind = step.substringBefore(':')
+                        val progress = step.substringAfter(':', "").toIntOrNull()
+                        reply(
+                            ex, 200,
+                            """{"id":"$id","title":"$title","launchable":true,"updating":${kind == "updating" || kind == "paused"},""" +
+                                """"updatePending":${kind == "pending"},"updatePaused":${kind == "paused"},""" +
+                                """"updateProgress":${progress ?: "null"},"artworkUrl":null}""",
+                        )
+                    }
+                }
+
             path.startsWith("/api/v1/games/") && path.endsWith("/launch") -> {
                 lastLaunchBody = body
                 val id = path.removePrefix("/api/v1/games/").removeSuffix("/launch")
@@ -107,6 +160,15 @@ class FakePc(
                     }
                 }
             }
+
+            path == "/api/v1/streaming/pairing" ->
+                if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else {
+                    lastStreamingPin = field("pin")
+                    if (streamingDelayMs > 0) Thread.sleep(streamingDelayMs)
+                    val rejection = streamingRejection
+                    if (rejection != null) error(ex, rejection.first, rejection.second, retryable = rejection.first >= 500)
+                    else reply(ex, 200, """{"status":"paired"}""")
+                }
 
             path.startsWith("/api/v1/launches/") ->
                 if (auth != "Bearer $credential") error(ex, 401, "unauthorized") else {

@@ -71,4 +71,22 @@ class PairedHostStoreTest {
 
     @Test
     fun nothing_stored_means_not_paired() = runBlocking { assertNull(store().load()) }
+
+    @Test
+    fun the_streaming_certificate_is_sealed_survives_reads_and_is_dropped_with_the_pairing() = runBlocking {
+        val s = store()
+        s.save(host, "cred")
+        s.saveStreamCertificate(byteArrayOf(1, 2, 3, 4))
+
+        assertEquals(listOf<Byte>(1, 2, 3, 4), s.loadStreamCertificate()?.toList())
+        assertFalse(backing.data.first().asMap().values.any { it == "01020304" }) // sealed, not the plain bytes
+
+        s.clearStreamCertificate()
+        assertNull(s.loadStreamCertificate())
+        assertEquals(host, s.load()!!.first) // the Lynk pairing stays
+
+        s.saveStreamCertificate(byteArrayOf(9))
+        s.clear()
+        assertNull(s.loadStreamCertificate())
+    }
 }

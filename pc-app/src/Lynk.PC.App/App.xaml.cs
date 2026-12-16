@@ -28,6 +28,10 @@ public partial class App : Application
     private X509Certificate2? _certificate;
     private PairingService? _pairing;
     private StreamingHost? _streaming;
+    private IStreamPairing? _streamPairing;
+    private readonly GameScanners.SteamGameFiles _steamFiles = new();
+    private GameStopper? _stopper;
+    private readonly CancellationTokenSource _scanCts = new();
     private bool _checkAgainFailed;
     private SunshineInstaller? _installer;
     private ProtectedDeviceStore? _devices;
@@ -101,16 +105,19 @@ public partial class App : Application
             _installer = new SunshineInstaller(Distribution.PinnedSunshine, new HttpFileDownloader(new HttpClient()),
                 new ElevatedProcessRunner(), () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<SunshineInstaller>());
             _streaming = new StreamingHost(_paths, () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<StreamingHost>());
+            _streamPairing = new StreamPairingBridge(() => _streaming.CreateClient(), logger: _loggerFactory.CreateLogger<StreamPairingBridge>());
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
                 () => Task.Run<IReadOnlyList<CompatibilityCheck>>(() => CompatibilityReport.Evaluate(CompatibilityReport.Gather())),
                 () => _streaming.EvaluateAsync(), RunStreamingActionAsync, TimeProvider.System, _games, PickProgram,
                 () => _streaming.GetLogin(),
                 () => Process.Start(new ProcessStartInfo(StreamingHost.AdminAddress) { UseShellExecute = true }),
-                text => Clipboard.SetText(text));
+                text => Clipboard.SetText(text),
+                UnpairStreamingDeviceAsync, ScanGamesAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
+            _games.StatusChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
             _games.Changed += (_, _) =>
             {
                 Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
@@ -132,6 +139,7 @@ public partial class App : Application
             _window.Show();
             _ = _viewModel.RunChecksCommand.ExecuteAsync(null);
             _ = SyncStreamingAppsAsync();
+            _ = ScanGamesLoopAsync();
 
             await StartAgentAsync();
         }
@@ -154,7 +162,8 @@ public partial class App : Application
         try
         {
             _agent = CompanionApi.Build(new CompanionApiOptions(_lifecycle, _settings, _version, _certificate!, _pairing!,
-                    new DeviceAuthenticator(_devices!), _games!, _launches!, IPAddress.Any, ApiDefaults.Port),
+                    new DeviceAuthenticator(_devices!), _games!, _steamFiles, _steamFiles,
+                    _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
@@ -183,13 +192,61 @@ public partial class App : Application
         return path;
     }
 
+    /// <summary>Looks for games in the installed launchers and adds new ones (visible). True if the list changed.</summary>
+    private async Task<bool> ScanGamesAsync()
+    {
+        try
+        {
+            if (_games is null) return false;
+            var logger = _loggerFactory?.CreateLogger("GameScanner");
+            var results = await Task.Run(() => GameScanners.ScanAll(GameScanners.CreateDefault(logger), logger));
+            var changed = await _games.ImportAsync(results);
+            if (changed) _log?.LogInformation("Game list updated from the installed launchers");
+            return changed;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _log?.LogWarning(ex, "Could not update the game list from the installed launchers");
+            return false;
+        }
+    }
+
+    private async Task ScanGamesLoopAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+            do { await ScanGamesAsync(); }
+            while (await timer.WaitForNextTickAsync(_scanCts.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            // Lynk is closing.
+        }
+    }
+
+    private async Task UnpairStreamingDeviceAsync(string deviceId)
+    {
+        try
+        {
+            if (_streamPairing is not null && !await _streamPairing.UnpairAsync(deviceId, CancellationToken.None))
+            {
+                _log?.LogWarning("The streaming host still trusts a removed TV; remove it in the streaming host's own page");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "Removing a TV from the streaming host failed");
+        }
+    }
+
     private async Task SyncStreamingAppsAsync()
     {
         try
         {
             if (_streaming is null || _games is null) return;
             if ((await _streaming.EvaluateAsync()).Status != StreamingStatus.Ready) return;
-            if (!await _streaming.SyncAppsAsync(_games.Games))
+            if (!await _streaming.SyncAppsAsync(_games.VisibleGames))
             {
                 _log?.LogWarning("Could not update the streaming host's game list");
             }
@@ -303,6 +360,7 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        _scanCts.Cancel();
         _lifecycle.TryApply(new HostEvent.Stopped());
         await DisposeAgentAsync();
         _timer?.Stop();

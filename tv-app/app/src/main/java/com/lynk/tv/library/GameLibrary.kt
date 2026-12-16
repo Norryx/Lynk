@@ -31,19 +31,54 @@ enum class LaunchProblem {
     Unreachable,
     IdentityChanged,
     Failed,
+
+    /** Streaming is not set up on the PC yet. */
+    StreamingNotReady,
+
+    /** The TV could not finish its one-time streaming setup with the PC. */
+    SetupFailed,
+
+    /** The PC's streaming list does not have this game yet (the PC syncs it when Lynk runs). */
+    GameNotShared,
+
+    /** A different game is still running on the PC from an earlier session. */
+    OtherGameRunning,
+
+}
+
+enum class QuitState {
+    /** The stream ended and the game may still run: ask whether to quit it. */
+    Asking,
+    Quitting,
+    Failed,
 }
 
 sealed interface LaunchUi {
     data object Idle : LaunchUi
     data class Starting(val title: String) : LaunchUi
     data class Running(val title: String) : LaunchUi
+
+    /** The stream screen is up (or about to be). The shell shows nothing of its own meanwhile. */
+    data class Streaming(val title: String, val target: com.lynk.tv.stream.StreamTarget) : LaunchUi
+
+    /** The stream is over. Whether the game keeps running on the PC is the user's choice. */
+    data class Ended(val title: String, val quit: QuitState) : LaunchUi
     data class Problem(val title: String, val problem: LaunchProblem) : LaunchUi
+
+    /**
+     * The game's files are being updated by its launcher; the stream starts when that is done. [progress] is null while unknown,
+     * [waitingToStart] while the PC has not started the update yet, [paused] when the launcher paused the download.
+     */
+    data class Updating(val title: String, val progress: Int?, val paused: Boolean, val waitingToStart: Boolean) : LaunchUi
 
     /** The PC no longer recognises this TV. */
     data object Unauthorized : LaunchUi
 }
 
 /**
+ * Game list and the PC's own launch call. Playing a game does not use that call (the stream starts the game, see
+ * StreamCoordinator); it stays for starting a program without a stream.
+ *
  * Game list and launch against one paired PC. The TV only ever sends a game id; what runs is decided
  * by the PC. "Running" means the PC started the program or handed the launcher link to Windows, not
  * that a game window is visible.

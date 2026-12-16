@@ -49,6 +49,22 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
         return host to credential
     }
 
+    /** The streaming host's certificate learned while pairing. Sealed like the credential so it cannot be swapped on disk. */
+    suspend fun loadStreamCertificate(): ByteArray? {
+        val sealed = store.data.first()[STREAM_CERT]?.let { runCatching { it.hexToBytes() }.getOrNull() } ?: return null
+        return box.decrypt(sealed)
+    }
+
+    suspend fun saveStreamCertificate(certificate: ByteArray) {
+        val sealed = box.encrypt(certificate).toHex()
+        store.edit { it[STREAM_CERT] = sealed }
+    }
+
+    /** Forgets only the streaming certificate; the Lynk pairing stays. */
+    suspend fun clearStreamCertificate() {
+        store.edit { it.remove(STREAM_CERT) }
+    }
+
     suspend fun updateAddress(address: String, port: Int) {
         store.edit { p ->
             p[ADDRESS] = address
@@ -56,6 +72,7 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
         }
     }
 
+    /** Forgets everything: the Lynk pairing and the streaming certificate. */
     suspend fun clear() {
         store.edit { it.clear() }
     }
@@ -67,5 +84,13 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
         val PORT = intPreferencesKey("host_port")
         val FINGERPRINT = stringPreferencesKey("host_fingerprint")
         val CREDENTIAL = stringPreferencesKey("host_credential")
+        val STREAM_CERT = stringPreferencesKey("stream_certificate")
     }
+}
+
+/** The streaming certificate of the paired host, as the stream logic sees it. */
+class PairedHostCertificates(private val store: PairedHostStore) : com.lynk.tv.stream.StreamCertificateStore {
+    override suspend fun load() = store.loadStreamCertificate()
+    override suspend fun save(certificate: ByteArray) = store.saveStreamCertificate(certificate)
+    override suspend fun clear() = store.clearStreamCertificate()
 }

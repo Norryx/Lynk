@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.3.0
+  version: 0.4.3
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -19,13 +19,22 @@ info:
     app while its own agent is stopped); a host never reports it over this API.
 
 
-    Games and launching (0.3.0): the PC owns the game list. The TV sees only an opaque `id`, a title and
+    Games and launching (0.3.0): the PC owns the game list (it fills it from the installed launchers and
+    the user can hide entries; hidden games are neither listed nor launchable, `game_not_found`). The TV sees only an opaque `id`, a title and
     flags, never a path or link. A launch request names a game by `id` in the URL and has no body; the
     PC ignores any body, so the TV can never choose what runs. "running" means the PC started the
     program or handed the launcher link to Windows (a program is alive after a short grace period or
     exited with code 0). It does not mean a game window is visible. The host state is not changed by
     a launch (`HostStatus.state` keeps its four values so older clients keep working); launch progress
     is read from `GET /launches/{launchId}`.
+
+
+    Streaming pairing (0.4.0): a TV that is paired with Lynk still has to pair with the PC's streaming host
+    (Sunshine) before it can stream. The TV starts that pairing with a random four-digit PIN and sends the same
+    PIN to `POST /streaming/pairing`; the PC finds the pending pairing from the connection's remote address
+    (never from the request), removes older streaming entries of the same TV, and confirms the PIN, so the
+    user never types it. The call can take up to about a minute and a half. Quitting a running game uses the
+    streaming protocol itself and needs nothing here.
 
 
     Transport and trust: the API is HTTPS only. The PC has a long-lived self-signed ECDSA P-256
@@ -117,8 +126,12 @@ components:
       properties:
         id: { type: string, description: Opaque id assigned by the PC }
         title: { type: string }
-        artworkUrl: { type: [string, "null"], format: uri, description: Reserved; not sent in 0.3.0 }
+        artworkUrl: { type: [string, "null"], description: "Path of the preview picture on this API (`GET` it with the credential), null when the PC has none. Sent from 0.4.2." }
         launchable: { type: boolean, description: False when the program behind the entry no longer exists on the PC }
+        updating: { type: boolean, description: "True while the game's launcher (Steam) is downloading an update for it. Added in 0.4.1; absent means false." }
+        updatePaused: { type: boolean, description: "The download is paused in the launcher. Added in 0.4.2; absent means false." }
+        updatePending: { type: boolean, description: "An update exists but has not started; the launcher starts it when the game is started. Added in 0.4.2; absent means false." }
+        updateProgress: { type: [integer, "null"], minimum: 0, maximum: 99, description: Percent of the update done, null when unknown. Added in 0.4.1. }
         lastPlayedAt: { type: [string, "null"], format: date-time }
     LaunchStatus:
       type: object
@@ -132,6 +145,16 @@ components:
         errorCode:
           type: [string, "null"]
           description: Set when state is failed. One of `launch_failed`, `launch_timeout`, `game_unavailable`.
+    StreamPairingRequest:
+      type: object
+      required: [pin]
+      properties:
+        pin: { type: string, pattern: "^[0-9]{4}$", description: The PIN the TV passes to its own streaming pairing }
+    StreamPairingResult:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [paired] }
     PairingStartRequest:
       type: object
       required: [deviceName, commit, claimSecretHash]
@@ -320,6 +343,92 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Game" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /games/{gameId}:
+    get:
+      summary: One game, with its update state read from the launcher's files at the moment of the request
+      description: >
+        `GET /games` uses the PC's last scan (at most about 20 seconds old). This call reads the game's manifest
+        again, so a client that waits for an update can show real progress by polling it.
+      parameters:
+        - in: path
+          name: gameId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The game
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Game" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Game not found or hidden (code `game_not_found`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /games/{gameId}/stop:
+    post:
+      operationId: stopGame
+      summary: Close a game on the PC
+      description: >
+        Closes the programs of a game that a launcher started. The streaming host cannot do this, because it only handed a
+        link to the launcher. Steam games are matched by the programs running from their install folder (taken from the
+        launcher's manifest), programs added by path by exactly that program. Programs get a polite close request first and
+        are ended if they ignore it. Services and Lynk itself are never touched. `unsupported` means Lynk cannot tell which
+        programs belong to this game (for example an Epic or GOG link), and nothing was closed.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: What happened
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [stopped, not_running, unsupported] }
+        "401":
+          description: Missing or invalid credential
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "404":
+          description: The game is not on the PC (or is hidden)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "502":
+          description: "`stop_failed`. The game's programs did not close."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /games/{gameId}/artwork:
+    get:
+      summary: Preview picture of a game
+      description: >
+        An image the game's launcher keeps for it (at most 1.5 MB). The PC picks the file from its own launcher
+        folders by the game's id; nothing in the request names a path.
+      parameters:
+        - in: path
+          name: gameId
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The picture
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Code `game_not_found` or `artwork_not_found`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /games/{gameId}/launch:
     post:
       summary: Start a configured game on the PC
@@ -345,6 +454,50 @@ paths:
               schema: { $ref: "#/components/schemas/ApiError" }
         "409":
           description: Code `host_busy` (a launch is in flight or the host is streaming, retryable) or `host_not_ready` (retryable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /streaming/pairing:
+    post:
+      summary: Complete the streaming pairing of this TV with the PIN it generated
+      description: >
+        Call it right after the TV starts its streaming pairing. The PC waits (up to about 40 seconds) for
+        that pairing to appear, matches it by the address this request came from, replaces any older
+        streaming entry of this TV, and confirms the PIN. Only one such call runs at a time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StreamPairingRequest" }
+      responses:
+        "200":
+          description: The TV can stream now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamPairingResult" }
+        "400":
+          description: Code `invalid_pin` (not four digits) or `invalid_request`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Code `pairing_busy` (another TV is being set up, retryable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "422":
+          description: Code `pin_refused` (the streaming host did not accept the PIN)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Code `streaming_unavailable` (streaming is not set up or not answering, retryable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "504":
+          description: Code `pairing_request_missing` (the TV did not start its streaming pairing in time, retryable)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }
