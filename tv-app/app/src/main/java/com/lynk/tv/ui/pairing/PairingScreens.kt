@@ -67,7 +67,7 @@ object PairingTags {
 @Composable
 private fun Page(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
-        modifier.fillMaxSize().background(LynkColors.Background).padding(horizontal = 64.dp, vertical = 48.dp),
+        modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 27.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Text(title, style = MaterialTheme.typography.displaySmall, color = LynkColors.TextPrimary)

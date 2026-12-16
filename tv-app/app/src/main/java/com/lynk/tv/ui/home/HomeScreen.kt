@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +28,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.lynk.tv.AppLanguage
 import com.lynk.tv.ExportState
 import com.lynk.tv.Notice
 import com.lynk.tv.pairing.PairedHost
@@ -39,6 +36,7 @@ import com.lynk.tv.R
 import com.lynk.tv.host.HostSnapshot
 import com.lynk.tv.host.HostState
 import com.lynk.tv.ui.LynkButton
+import com.lynk.tv.ui.LynkHeader
 import com.lynk.tv.ui.theme.LynkColors
 
 /** Test tags used by UI tests. */
@@ -60,6 +58,8 @@ fun HomeScreen(
     onExportDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenQuality: () -> Unit = {},
+    language: AppLanguage = AppLanguage.System,
+    onChangeLanguage: () -> Unit = {},
 ) {
     val firstCardFocus = remember { FocusRequester() }
     // The first card owns focus on launch so a remote or gamepad works immediately.
@@ -69,19 +69,11 @@ fun HomeScreen(
         modifier
             .fillMaxSize()
             .background(LynkColors.Background)
-            .padding(horizontal = 64.dp, vertical = 48.dp),
+            .padding(horizontal = 48.dp, vertical = 27.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.home_title),
-                style = MaterialTheme.typography.displaySmall,
-                color = LynkColors.TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            StatusBadge(host)
-        }
+        LynkHeader(host, paired?.name)
 
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(32.dp))
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             HomeCard(
@@ -120,7 +112,17 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(32.dp))
-        LynkButton(stringResource(R.string.quality_title), onClick = onOpenQuality)
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            LynkButton(stringResource(R.string.quality_title), onClick = onOpenQuality)
+            val name = stringResource(
+                when (language) {
+                    AppLanguage.System -> R.string.language_system
+                    AppLanguage.Czech -> R.string.language_czech
+                    AppLanguage.English -> R.string.language_english
+                },
+            )
+            LynkButton(stringResource(R.string.language_button, name), onClick = onChangeLanguage)
+        }
 
         if (notice != null) {
             Spacer(Modifier.height(24.dp))
@@ -176,23 +178,6 @@ private fun HomeCard(
                 Text(actionLabel, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-    }
-}
-
-@Composable
-private fun StatusBadge(host: HostSnapshot) {
-    val color = when (host.state) {
-        HostState.Offline -> LynkColors.StatusOffline
-        HostState.Starting -> LynkColors.StatusProgress
-        HostState.Ready -> LynkColors.StatusOk
-        HostState.Streaming -> LynkColors.StatusOk
-        HostState.Error -> LynkColors.StatusError
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.size(14.dp).background(color, CircleShape))
-        Spacer(Modifier.width(12.dp))
-        // The text carries the state; the dot is decoration only.
-        Text(stateLabel(host.state), fontSize = 20.sp, color = Color.White)
     }
 }
 

@@ -2,6 +2,8 @@ package com.lynk.tv.stream
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import com.lynk.tv.AppLanguage
 import android.preference.PreferenceManager
 import com.limelight.Game
 import com.limelight.binding.PlatformBinding
@@ -95,10 +97,16 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
         listOf("client.crt", "client.key", "uniqueid").forEach { File(context.filesDir, it).delete() }
     }
 
+    private fun languageForStream(): String =
+        AppLanguage.current(context).tag.takeIf { it.isNotEmpty() && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU }
+            ?: "default"
+
     /** Streams with the chosen size, frame rate, codec and bitrate, then returns the Intent that starts the stream screen. */
     fun streamIntent(target: StreamTarget, bitrateMbps: Int, record: Boolean, video: QualitySettings): Intent {
         recorder.start(record, bitrateMbps, currentLink(context), video)
         PreferenceManager.getDefaultSharedPreferences(context).edit()
+            // The stream screen follows the app. From Android 13 the system does that itself.
+            .putString("list_languages", languageForStream())
             .putString("list_resolution", video.resolution.moonlightValue)
             .putString("video_format", video.codec.moonlightValue)
             .putString("list_fps", video.fps.value.toString())

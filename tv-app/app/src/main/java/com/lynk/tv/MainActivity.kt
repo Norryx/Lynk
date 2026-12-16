@@ -1,6 +1,16 @@
 package com.lynk.tv
 
+import android.content.Context
 import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.lynk.tv.ui.LynkHeader
+import com.lynk.tv.ui.theme.LynkColors
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -33,6 +43,8 @@ class MainActivity : ComponentActivity() {
     private val streamScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         viewModel.onStreamReturned()
     }
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,65 +83,75 @@ class MainActivity : ComponentActivity() {
 
                 BackHandler(enabled = screen != Screen.Home) { viewModel.back() }
 
-                when (val current = screen) {
-                    Screen.Home -> HomeScreen(
-                        host = host,
-                        paired = paired,
-                        notice = notice,
-                        exportState = export,
-                        versionName = BuildConfig.VERSION_NAME + " (" + BuildConfig.GIT_SHA + ")",
-                        onOpenGames = viewModel::openLibrary,
-                        onOpenPc = viewModel::openPc,
-                        onExportDiagnostics = viewModel::exportDiagnostics,
-                        onOpenQuality = viewModel::openQuality,
-                    )
-                    Screen.Quality -> QualityScreen(
-                        quality,
-                        onChoose = viewModel::chooseQuality,
-                        onCodec = viewModel::chooseCodec,
-                        onResolution = viewModel::chooseResolution,
-                        onFps = viewModel::chooseFps,
-                        onCheckAgain = viewModel::checkNetwork,
-                        onRecord = viewModel::setRecordStream,
-                        onBack = viewModel::back,
-                    )
-                    Screen.Discover -> DiscoverScreen(
-                        state = discover,
-                        onSelect = viewModel::selectHost,
-                        onSearchAgain = viewModel::startDiscovery,
-                        onEnterAddress = viewModel::openManual,
-                    )
-                    Screen.Manual -> ManualScreen(manual, onConnect = viewModel::submitManual)
-                    is Screen.Pairing -> PairingScreen(
-                        target = current.target,
-                        state = pairing,
-                        onCancel = viewModel::back,
-                        onTryAgain = viewModel::retryPairing,
-                        onDone = viewModel::finishPairing,
-                    )
-                    Screen.Library ->
-                        if (launch is LaunchUi.Idle) {
-                            LibraryScreen(
-                                library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back,
-                                artwork = viewModel::artwork,
-                            )
-                        } else {
-                            LaunchScreen(
-                                launch,
-                                onCancel = viewModel::backToLibrary,
-                                onRetry = { if (launch is LaunchUi.Ended) viewModel.quitGame() else viewModel.retryLaunch() },
-                                onBackToLibrary = viewModel::backToLibrary,
-                                onQuitGame = viewModel::quitGame,
-                                onLeaveRunning = viewModel::leaveGameRunning,
-                                onQuitRunning = viewModel::quitRunningAndRetry,
-                            )
-                        }
-                    Screen.Wake -> paired?.let {
-                        val wake by viewModel.wake.collectAsStateWithLifecycle()
-                        WakeScreen(it.name, it.wakeMac != null, wake, onWake = viewModel::wakePc, onBack = viewModel::back)
+                // Home draws the header itself; every other screen gets the same one above it.
+                Column(Modifier.fillMaxSize().background(LynkColors.Background)) {
+                    if (screen != Screen.Home) {
+                        LynkHeader(host, paired?.name, Modifier.padding(start = 48.dp, end = 48.dp, top = 27.dp))
                     }
-                    Screen.Paired -> paired?.let {
-                        PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)
+                    Box(Modifier.weight(1f)) {
+                        when (val current = screen) {
+                            Screen.Home -> HomeScreen(
+                                host = host,
+                                paired = paired,
+                                notice = notice,
+                                exportState = export,
+                                versionName = BuildConfig.VERSION_NAME + " (" + BuildConfig.GIT_SHA + ")",
+                                onOpenGames = viewModel::openLibrary,
+                                onOpenPc = viewModel::openPc,
+                                onExportDiagnostics = viewModel::exportDiagnostics,
+                                onOpenQuality = viewModel::openQuality,
+                                language = AppLanguage.current(this@MainActivity),
+                                onChangeLanguage = { AppLanguage.choose(this@MainActivity, AppLanguage.current(this@MainActivity).next()) },
+                            )
+                            Screen.Quality -> QualityScreen(
+                                quality,
+                                onChoose = viewModel::chooseQuality,
+                                onCodec = viewModel::chooseCodec,
+                                onResolution = viewModel::chooseResolution,
+                                onFps = viewModel::chooseFps,
+                                onCheckAgain = viewModel::checkNetwork,
+                                onRecord = viewModel::setRecordStream,
+                                onBack = viewModel::back,
+                            )
+                            Screen.Discover -> DiscoverScreen(
+                                state = discover,
+                                onSelect = viewModel::selectHost,
+                                onSearchAgain = viewModel::startDiscovery,
+                                onEnterAddress = viewModel::openManual,
+                            )
+                            Screen.Manual -> ManualScreen(manual, onConnect = viewModel::submitManual)
+                            is Screen.Pairing -> PairingScreen(
+                                target = current.target,
+                                state = pairing,
+                                onCancel = viewModel::back,
+                                onTryAgain = viewModel::retryPairing,
+                                onDone = viewModel::finishPairing,
+                            )
+                            Screen.Library ->
+                                if (launch is LaunchUi.Idle) {
+                                    LibraryScreen(
+                                        library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back,
+                                        artwork = viewModel::artwork,
+                                    )
+                                } else {
+                                    LaunchScreen(
+                                        launch,
+                                        onCancel = viewModel::backToLibrary,
+                                        onRetry = { if (launch is LaunchUi.Ended) viewModel.quitGame() else viewModel.retryLaunch() },
+                                        onBackToLibrary = viewModel::backToLibrary,
+                                        onQuitGame = viewModel::quitGame,
+                                        onLeaveRunning = viewModel::leaveGameRunning,
+                                        onQuitRunning = viewModel::quitRunningAndRetry,
+                                    )
+                                }
+                            Screen.Wake -> paired?.let {
+                                val wake by viewModel.wake.collectAsStateWithLifecycle()
+                                WakeScreen(it.name, it.wakeMac != null, wake, onWake = viewModel::wakePc, onBack = viewModel::back)
+                            }
+                            Screen.Paired -> paired?.let {
+                                PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)
+                            }
+                        }
                     }
                 }
             }

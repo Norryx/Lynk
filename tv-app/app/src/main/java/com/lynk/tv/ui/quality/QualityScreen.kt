@@ -45,7 +45,7 @@ fun QualityScreen(
     RequestFocusWhenChanged(Unit, first)
 
     Column(
-        Modifier.fillMaxSize().background(LynkColors.Background).verticalScroll(rememberScrollState()).padding(horizontal = 64.dp, vertical = 40.dp),
+        Modifier.fillMaxSize().background(LynkColors.Background).verticalScroll(rememberScrollState()).padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 27.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Text(stringResource(R.string.quality_title), style = MaterialTheme.typography.headlineMedium, color = LynkColors.TextPrimary)

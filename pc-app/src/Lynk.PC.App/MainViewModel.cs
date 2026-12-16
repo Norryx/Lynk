@@ -11,12 +11,14 @@ public sealed record PendingItem(string ChallengeId, string DeviceName, string C
 public sealed record DeviceItem(string Id, string Name, string PairedAt);
 public sealed record CheckItem(string Title, string Status, string Detail);
 public sealed record LinkSpeedOption(int Mbps, string Label);
+/// <summary>A language choice; an empty tag follows Windows.</summary>
+public sealed record LanguageOption(string Tag, string Label);
 public sealed record GameItem(string Id, string Title, string Kind, string Detail, string Origin, bool Hidden, string UpdateText = "")
 {
     public string Description => (Origin.Length == 0 ? Kind : Origin + " - " + Kind)
-        + (UpdateText.Length > 0 ? " - " + UpdateText : "") + (Hidden ? " - hidden from the TV" : "");
-    public string HideButtonText => Hidden ? "Show on TV" : "Hide from TV";
-    public string RemoveButtonText => Origin.Length == 0 ? "Remove" : "";
+        + (UpdateText.Length > 0 ? " - " + UpdateText : "") + (Hidden ? Texts.Get("Hidden") : "");
+    public string HideButtonText => Hidden ? Texts.Get("ShowOnTv") : Texts.Get("HideFromTv");
+    public string RemoveButtonText => Origin.Length == 0 ? Texts.Get("Remove") : "";
 }
 
 /// <summary>Actions the window needs from the host application, kept as delegates so the view model stays testable.</summary>
@@ -37,7 +39,8 @@ public sealed record MainViewModelServices(
     Func<string, Task> UnpairStreamingDevice,
     Func<Task<bool>> ScanGames,
     Func<Task<(int Mbps, bool Supported)>>? GetLinkSpeed = null,
-    Func<int, Task<string>>? ApplyLinkSpeed = null);
+    Func<int, Task<string>>? ApplyLinkSpeed = null,
+    Func<string, Task>? ChangeLanguage = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -49,6 +52,8 @@ public sealed partial class MainViewModel : ObservableObject
         DisplayName = settings.DisplayName;
         Version = version.InformationalVersion;
         ConnectionDetails = connectionDetails;
+        Languages = [new("", Texts.Get("LanguageSystem")), new("cs", "Čeština"), new("en", "English")];
+        _selectedLanguage = Languages.FirstOrDefault(l => l.Tag == settings.Language) ?? Languages[0];
         Apply(HostStatusSnapshot.Initial);
         RefreshPending();
         RefreshDevices();
@@ -58,6 +63,13 @@ public sealed partial class MainViewModel : ObservableObject
     public string DisplayName { get; }
     public string Version { get; }
     public string ConnectionDetails { get; }
+    public string PcNameText => Texts.Get("PcName", DisplayName);
+    public string VersionText => Texts.Get("Version", Version);
+    public IReadOnlyList<LanguageOption> Languages { get; }
+
+    [ObservableProperty] private LanguageOption _selectedLanguage;
+
+    partial void OnSelectedLanguageChanged(LanguageOption value) => _ = _s.ChangeLanguage?.Invoke(value.Tag);
 
     public ObservableCollection<PendingItem> Pending { get; } = [];
     public ObservableCollection<DeviceItem> Devices { get; } = [];
@@ -69,7 +81,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _lastExportMessage = "";
     [ObservableProperty] private string _setupMessage = "";
     private StreamingStatus _streamingStatus = StreamingStatus.NotInstalled;
-    [ObservableProperty] private string _streamingText = "Checking the streaming host.";
+    [ObservableProperty] private string _streamingText = Texts.Get("CheckingStreaming");
     [ObservableProperty] private string _streamingActionText = "";
     [ObservableProperty] private bool _hasStreamingAction;
     [ObservableProperty] private bool _hasStreamingAdmin;
@@ -92,9 +104,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static readonly LinkSpeedOption[] StandardLinkSpeeds =
     [
-        new(50, "50 Mbps - slow Wi-Fi"),
-        new(100, "100 Mbps - TV with a 100 Mbit port (default)"),
-        new(1000, "1 Gbps - gigabit all the way to the TV"),
+        new(50, Texts.Get("Speed50")),
+        new(100, Texts.Get("Speed100")),
+        new(1000, Texts.Get("Speed1000")),
     ];
 
     private async Task RefreshLinkSpeedAsync()
@@ -103,19 +115,19 @@ public sealed partial class MainViewModel : ObservableObject
         var (mbps, supported) = await _s.GetLinkSpeed();
         LinkSpeeds.Clear();
         foreach (var option in StandardLinkSpeeds) LinkSpeeds.Add(option);
-        if (StandardLinkSpeeds.All(o => o.Mbps != mbps)) LinkSpeeds.Add(new LinkSpeedOption(mbps, $"{mbps} Mbps - set by hand"));
+        if (StandardLinkSpeeds.All(o => o.Mbps != mbps)) LinkSpeeds.Add(new LinkSpeedOption(mbps, Texts.Get("SpeedByHand", mbps)));
         SelectedLinkSpeed = LinkSpeeds.First(o => o.Mbps == mbps);
         LinkSpeedSupported = supported;
         LinkSpeedText = supported
-            ? "Choose the slowest link between this PC and the TV. Keep the picture bitrate on the TV below about 60 % of it. Applying restarts the streaming host and ends a running stream."
-            : "The installed streaming host does not have this setting, so it cannot be changed here.";
+            ? Texts.Get("SpeedChoose")
+            : Texts.Get("SpeedUnsupported");
     }
 
     [RelayCommand]
     private async Task ApplyLinkSpeedAsync()
     {
         if (_s.ApplyLinkSpeed is null || SelectedLinkSpeed is null || !LinkSpeedSupported) return;
-        SetupMessage = "Working on it.";
+        SetupMessage = Texts.Get("Working");
         var message = await _s.ApplyLinkSpeed(SelectedLinkSpeed.Mbps);
         await RefreshStreamingAsync();
         SetupMessage = message;
@@ -126,11 +138,11 @@ public sealed partial class MainViewModel : ObservableObject
         StatusText = Describe(snapshot.State);
         StatusDetail = snapshot.State switch
         {
-            HostState.Offline => "The host agent is not running.",
-            HostState.Starting => "Starting the host agent.",
-            HostState.Ready => "Ready for the TV to connect.",
-            HostState.Streaming => "A TV is streaming.",
-            HostState.Error => snapshot.ErrorMessage ?? "Something went wrong. Export diagnostics for details.",
+            HostState.Offline => Texts.Get("DetailOffline"),
+            HostState.Starting => Texts.Get("DetailStarting"),
+            HostState.Ready => Texts.Get("DetailReady"),
+            HostState.Streaming => Texts.Get("DetailStreaming"),
+            HostState.Error => snapshot.ErrorMessage ?? Texts.Get("DetailError"),
             _ => "",
         };
         CanRetry = snapshot.State is HostState.Error or HostState.Offline;
@@ -138,11 +150,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public static string Describe(HostState state) => state switch
     {
-        HostState.Offline => "Offline",
-        HostState.Starting => "Starting",
-        HostState.Ready => "Ready",
-        HostState.Streaming => "Streaming",
-        HostState.Error => "Error",
+        HostState.Offline => Texts.Get("StateOffline"),
+        HostState.Starting => Texts.Get("StateStarting"),
+        HostState.Ready => Texts.Get("StateReady"),
+        HostState.Streaming => Texts.Get("StateStreaming"),
+        HostState.Error => Texts.Get("StateError"),
         _ => state.ToString(),
     };
 
@@ -153,7 +165,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var p in _s.Pairing.GetPendingApprovals())
         {
             var left = Math.Max(0, (int)(p.ExpiresAt - now).TotalSeconds);
-            Pending.Add(new PendingItem(p.ChallengeId, p.DeviceName, p.Code, $"{left} s left"));
+            Pending.Add(new PendingItem(p.ChallengeId, p.DeviceName, p.Code, Texts.Get("SecondsLeft", left)));
         }
         HasPending = Pending.Count > 0;
     }
@@ -163,7 +175,7 @@ public sealed partial class MainViewModel : ObservableObject
         Devices.Clear();
         foreach (var d in _s.Devices.List().OrderBy(d => d.PairedAt))
         {
-            Devices.Add(new DeviceItem(d.Id, d.Name, d.PairedAt.LocalDateTime.ToString("g")));
+            Devices.Add(new DeviceItem(d.Id, d.Name, Texts.Get("PairedAt", d.PairedAt.LocalDateTime.ToString("g"))));
         }
         HasNoDevices = Devices.Count == 0;
     }
@@ -189,7 +201,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (LoginVisible) { LoginVisible = false; LoginText = ""; return; }
         var login = _s.GetStreamingLogin();
-        LoginText = login is null ? "The sign-in is not available yet." : $"User name: {login.Value.User}    Password: {login.Value.Password}";
+        LoginText = login is null ? Texts.Get("NoLogin") : Texts.Get("Login", login.Value.User, login.Value.Password);
         LoginVisible = true;
     }
 
@@ -197,7 +209,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void CopyPassword()
     {
         var login = _s.GetStreamingLogin();
-        if (login is not null) { _s.CopyText(login.Value.Password); SetupMessage = "Password copied."; }
+        if (login is not null) { _s.CopyText(login.Value.Password); SetupMessage = Texts.Get("PasswordCopied"); }
     }
 
     public void RefreshGames()
@@ -206,16 +218,16 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var g in _s.Games.Games)
         {
             Games.Add(new GameItem(g.Id, g.Title,
-                g.Kind == GameKind.Executable ? "Program" : "Launcher link",
-                _s.Games.IsLaunchable(g) ? g.Target : g.Target + " (file not found)",
+                g.Kind == GameKind.Executable ? Texts.Get("Program") : Texts.Get("Link"),
+                _s.Games.IsLaunchable(g) ? g.Target : Texts.Get("FileNotFound", g.Target),
                 OriginName(g.Source), g.Hidden, UpdateText(_s.Games.UpdateOf(g.Id))));
         }
         HasNoGames = Games.Count == 0;
     }
 
     public static string UpdateText(GameUpdate? update) => update is null ? ""
-        : update.Pending ? "update available"
-        : (update.Paused ? "update paused" : "updating") + (update.Percent is { } p ? $" {p}%" : "");
+        : update.Pending ? Texts.Get("UpdateAvailable")
+        : (update.Paused ? Texts.Get("UpdatePaused") : Texts.Get("Updating")) + (update.Percent is { } p ? $" {p}%" : "");
 
     /// <summary>Empty for a game added by hand; otherwise the launcher it was found in.</summary>
     public static string OriginName(string? source) => source switch
@@ -230,13 +242,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public static string DescribeGameError(GameValidationError error) => error switch
     {
-        GameValidationError.InvalidTitle => "Enter a name of up to 64 characters.",
-        GameValidationError.PathNotAbsolute => "Choose a program on this PC. Network locations are not allowed.",
-        GameValidationError.NotAnExecutable => "Only .exe programs and .lnk shortcuts can be added.",
-        GameValidationError.FileNotFound => "That file does not exist.",
-        GameValidationError.InvalidUri => "That is not a valid launcher link.",
-        GameValidationError.SchemeNotAllowed => "Only Steam, Epic, GOG, Ubisoft, EA and Battle.net links can be added.",
-        GameValidationError.Duplicate => "That game is already in the list.",
+        GameValidationError.InvalidTitle => Texts.Get("ErrTitle"),
+        GameValidationError.PathNotAbsolute => Texts.Get("ErrPath"),
+        GameValidationError.NotAnExecutable => Texts.Get("ErrExe"),
+        GameValidationError.FileNotFound => Texts.Get("ErrMissing"),
+        GameValidationError.InvalidUri => Texts.Get("ErrUri"),
+        GameValidationError.SchemeNotAllowed => Texts.Get("ErrScheme"),
+        GameValidationError.Duplicate => Texts.Get("ErrDuplicate"),
         _ => "",
     };
 
@@ -257,7 +269,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var (game, error) = await _s.Games.AddAsync(title, kind, target);
-            GameMessage = game is null ? DescribeGameError(error) : $"Added {game.Title}.";
+            GameMessage = game is null ? DescribeGameError(error) : Texts.Get("Added", game.Title);
             if (game is not null)
             {
                 NewGameTitle = "";
@@ -266,7 +278,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (IOException ex)
         {
-            GameMessage = $"Could not save the game list: {ex.Message}";
+            GameMessage = Texts.Get("SaveFailed", ex.Message);
         }
     }
 
@@ -276,19 +288,19 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _s.Games.SetHiddenAsync(item.Id, !item.Hidden);
-            GameMessage = item.Hidden ? $"{item.Title} is shown on the TV again." : $"{item.Title} is hidden from the TV.";
+            GameMessage = item.Hidden ? Texts.Get("Shown", item.Title) : Texts.Get("HiddenNow", item.Title);
         }
         catch (IOException ex)
         {
-            GameMessage = $"Could not save the game list: {ex.Message}";
+            GameMessage = Texts.Get("SaveFailed", ex.Message);
         }
     }
 
     [RelayCommand]
     private async Task FindGamesAsync()
     {
-        GameMessage = "Looking for games in Steam, Epic Games and GOG.";
-        GameMessage = await _s.ScanGames() ? "The game list was updated." : "No new games found.";
+        GameMessage = Texts.Get("Looking");
+        GameMessage = await _s.ScanGames() ? Texts.Get("ListUpdated") : Texts.Get("NoNewGames");
     }
 
     [RelayCommand]
@@ -297,11 +309,11 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await _s.Games.RemoveAsync(item.Id);
-            GameMessage = $"Removed {item.Title}.";
+            GameMessage = Texts.Get("Removed", item.Title);
         }
         catch (IOException ex)
         {
-            GameMessage = $"Could not save the game list: {ex.Message}";
+            GameMessage = Texts.Get("SaveFailed", ex.Message);
         }
     }
 
@@ -334,10 +346,10 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task RunChecksAsync()
     {
-        SetupMessage = "Checking this PC.";
+        SetupMessage = Texts.Get("CheckingPc");
         var checks = await _s.RunChecks();
         Checks.Clear();
-        foreach (var c in checks) Checks.Add(new CheckItem(c.Title, c.Status.ToString(), c.Detail));
+        foreach (var c in checks) Checks.Add(new CheckItem(c.Title, Texts.Get("Status" + c.Status), c.Detail));
         SetupMessage = "";
         await RefreshStreamingAsync();
     }
@@ -346,7 +358,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task StreamingActionAsync()
     {
         HasStreamingAction = false;
-        SetupMessage = "Working on it.";
+        SetupMessage = Texts.Get("Working");
         var message = await _s.RunStreamingAction(_streamingStatus);
         await RunChecksAsync();
         SetupMessage = message; // keep the result visible after the checks refresh
@@ -358,11 +370,11 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var path = await _s.ExportDiagnostics();
-            LastExportMessage = $"Diagnostics saved to {path}";
+            LastExportMessage = Texts.Get("Saved", path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            LastExportMessage = $"Could not export diagnostics: {ex.Message}";
+            LastExportMessage = Texts.Get("ExportFailed", ex.Message);
         }
     }
 }

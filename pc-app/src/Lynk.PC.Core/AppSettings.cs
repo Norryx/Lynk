@@ -15,4 +15,7 @@ public sealed record AppSettings
 
     /// <summary>Friendly name shown on the TV.</summary>
     public string DisplayName { get; init; } = Environment.MachineName;
+
+    /// <summary>"cs" or "en"; empty follows Windows.</summary>
+    public string Language { get; init; } = "";
 }

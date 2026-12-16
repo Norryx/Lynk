@@ -1,3 +1,4 @@
+using Lynk.PC.Core;
 using System.Management;
 
 namespace Lynk.PC.Infrastructure;
@@ -17,33 +18,40 @@ public static class CompatibilityReport
 {
     public const int MinimumWindowsBuild = 19041; // Windows 10 2004
 
+    private static string ServiceName(string state) => state switch
+    {
+        "Running" => Texts.Get("ServiceRunning"),
+        "Stopped" => Texts.Get("ServiceStopped"),
+        _ => state,
+    };
+
     public static IReadOnlyList<CompatibilityCheck> Evaluate(SystemFacts f)
     {
         var checks = new List<CompatibilityCheck>();
 
         checks.Add(f.WindowsBuild >= MinimumWindowsBuild
-            ? new("windows", "Windows version", CheckStatus.Ok, $"Windows build {f.WindowsBuild}.")
-            : new("windows", "Windows version", CheckStatus.Problem,
-                $"Windows build {f.WindowsBuild} is too old. Windows 10 version 2004 or newer is needed."));
+            ? new("windows", Texts.Get("WindowsTitle"), CheckStatus.Ok, Texts.Get("WindowsBuild", f.WindowsBuild))
+            : new("windows", Texts.Get("WindowsTitle"), CheckStatus.Problem,
+                Texts.Get("WindowsOld", f.WindowsBuild)));
 
         var encoder = f.GpuNames.Select(Encoder).FirstOrDefault(e => e is not null);
         checks.Add(encoder is not null
-            ? new("gpu", "Video encoder", CheckStatus.Ok, $"{encoder} detected ({string.Join(", ", f.GpuNames)}).")
-            : new("gpu", "Video encoder", CheckStatus.Warning,
+            ? new("gpu", Texts.Get("EncoderTitle"), CheckStatus.Ok, Texts.Get("Encoder", encoder, string.Join(", ", f.GpuNames)))
+            : new("gpu", Texts.Get("EncoderTitle"), CheckStatus.Warning,
                 f.GpuNames.Count == 0
-                    ? "No graphics adapter was detected. Streaming may fall back to slow software encoding."
-                    : $"No NVIDIA, AMD or Intel hardware encoder recognised ({string.Join(", ", f.GpuNames)}). Streaming may fall back to slow software encoding."));
+                    ? Texts.Get("NoGpu")
+                    : Texts.Get("NoEncoder", string.Join(", ", f.GpuNames))));
 
         checks.Add(f.PrivateAddresses.Count > 0
-            ? new("network", "Home network", CheckStatus.Ok, $"Connected to a private network ({string.Join(", ", f.PrivateAddresses)}).")
-            : new("network", "Home network", CheckStatus.Problem, "No private network address found. Connect this PC to your home network."));
+            ? new("network", Texts.Get("NetworkTitle"), CheckStatus.Ok, Texts.Get("NetworkOk", string.Join(", ", f.PrivateAddresses)))
+            : new("network", Texts.Get("NetworkTitle"), CheckStatus.Problem, Texts.Get("NetworkNone")));
 
         checks.Add(f.Sunshine.Installed
-            ? new("sunshine", "Streaming host", CheckStatus.Ok,
-                $"Sunshine {f.Sunshine.Version ?? "(unknown version)"} found" +
-                (f.Sunshine.ServiceState is null ? "." : $", service {f.Sunshine.ServiceState}."))
-            : new("sunshine", "Streaming host", CheckStatus.Warning,
-                "Sunshine is not installed yet. It is needed before games can stream."));
+            ? new("sunshine", Texts.Get("StreamingHost"), CheckStatus.Ok,
+                Texts.Get("SunshineFound", f.Sunshine.Version ?? Texts.Get("UnknownVersion"),
+                    f.Sunshine.ServiceState is null ? "." : Texts.Get("Service", ServiceName(f.Sunshine.ServiceState))))
+            : new("sunshine", Texts.Get("StreamingHost"), CheckStatus.Warning,
+                Texts.Get("SunshineMissing")));
 
         return checks;
     }

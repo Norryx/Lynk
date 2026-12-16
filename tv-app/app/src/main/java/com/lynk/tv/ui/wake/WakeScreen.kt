@@ -33,7 +33,7 @@ fun WakeScreen(pcName: String, canWake: Boolean, state: WakeState, onWake: () ->
     RequestFocusWhenChanged(waking to canWake, focus)
 
     Column(
-        Modifier.fillMaxSize().background(LynkColors.Background).padding(horizontal = 64.dp, vertical = 48.dp),
+        Modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 27.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
     ) {

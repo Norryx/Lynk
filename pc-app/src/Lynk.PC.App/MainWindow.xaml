@@ -1,7 +1,9 @@
 <Window x:Class="Lynk.PC.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Lynk" Icon="Assets/lynk.ico" Width="640" Height="560" MinWidth="520" MinHeight="460"
+        xmlns:l="clr-namespace:Lynk.PC.App"
+        Title="Lynk" Icon="Assets/lynk.ico" Width="880" Height="640" MinWidth="720" MinHeight="480"
+        Background="{StaticResource LynkBackground}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -12,35 +14,41 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Lynk" FontSize="22" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding StatusText}" FontSize="20" FontWeight="SemiBold" Margin="0,8,0,0"
-                       AutomationProperties.Name="Host status" />
-            <TextBlock Text="{Binding StatusDetail}" TextWrapping="Wrap" Foreground="#333333" />
-            <Button Content="Retry" Command="{Binding RetryCommand}" HorizontalAlignment="Left"
-                    Padding="16,4" Margin="0,8,0,0" MinWidth="96" />
+        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,16">
+        <DockPanel>
+            <Image DockPanel.Dock="Left" Source="Assets/logo.png" Width="56" Height="56" Margin="0,0,16,0" VerticalAlignment="Top"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+        <StackPanel>
+            <TextBlock Text="{Binding StatusText}" FontSize="22" FontWeight="SemiBold"
+                       AutomationProperties.Name="{l:T HostStatus}" />
+            <TextBlock Text="{Binding StatusDetail}" TextWrapping="Wrap" Foreground="{StaticResource LynkMuted}" />
+            <Button Content="{l:T Retry}" Command="{Binding RetryCommand}" HorizontalAlignment="Left"
+                    Padding="16,4" Margin="0,8,0,0" MinWidth="96"
+                    Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}" />
         </StackPanel>
+        </DockPanel>
+        </Border>
 
-        <TabControl Grid.Row="1">
-            <TabItem Header="Pair a TV">
+        <TabControl Grid.Row="1" Style="{StaticResource SideNavigation}" ItemContainerStyle="{StaticResource SideNavigationItem}">
+            <TabItem Header="{l:T TabPair}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12">
-                        <TextBlock Text="Pairing requests" FontWeight="SemiBold" FontSize="16" />
+                        <TextBlock Text="{l:T PairingRequests}" FontWeight="SemiBold" FontSize="16" />
                         <TextBlock TextWrapping="Wrap" Margin="0,4,0,8"
-                                   Text="Open Lynk on the TV and choose this PC. Approve only if the code on the TV is exactly the code shown here." />
+                                   Text="{l:T PairingHelp}" />
                         <ItemsControl ItemsSource="{Binding Pending}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="#888888" BorderThickness="1" Padding="12" Margin="0,0,0,8">
+                                    <Border Style="{StaticResource Card}" Margin="0,0,0,8">
                                         <StackPanel>
                                             <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding Code}" FontSize="36" FontWeight="Bold" Margin="0,4" />
-                                            <TextBlock Text="{Binding ExpiresIn}" Foreground="#555555" />
+                                            <TextBlock Text="{Binding ExpiresIn}" Foreground="{StaticResource LynkMuted}" />
                                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                                <Button Content="Approve" Padding="16,4" MinWidth="96" Margin="0,0,8,0"
+                                                <Button Content="{l:T Approve}" Padding="16,4" MinWidth="96" Margin="0,0,8,0"
                                                         Command="{Binding DataContext.ApproveCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" />
-                                                <Button Content="Reject" Padding="16,4" MinWidth="96"
+                                                <Button Content="{l:T Reject}" Padding="16,4" MinWidth="96"
                                                         Command="{Binding DataContext.RejectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}" />
                                             </StackPanel>
@@ -49,7 +57,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="No pairing request right now." Foreground="#555555">
+                        <TextBlock Text="{l:T NoRequest}" Foreground="{StaticResource LynkMuted}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Visible" />
@@ -62,23 +70,23 @@
                             </TextBlock.Style>
                         </TextBlock>
 
-                        <TextBlock Text="Paired TVs" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
+                        <TextBlock Text="{l:T PairedTvs}" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
                         <ItemsControl ItemsSource="{Binding Devices}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel Margin="0,0,0,6">
-                                        <Button DockPanel.Dock="Right" Content="Remove" Padding="12,2" MinWidth="80"
+                                        <Button DockPanel.Dock="Right" Content="{l:T Remove}" Padding="12,2" MinWidth="80"
                                                 Command="{Binding DataContext.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding}" />
                                         <StackPanel>
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding PairedAt, StringFormat=Paired {0}}" Foreground="#555555" />
+                                            <TextBlock Text="{Binding PairedAt}" Foreground="{StaticResource LynkMuted}" />
                                         </StackPanel>
                                     </DockPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="No TV is paired yet." Foreground="#555555">
+                        <TextBlock Text="{l:T NoTv}" Foreground="{StaticResource LynkMuted}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -91,22 +99,22 @@
                             </TextBlock.Style>
                         </TextBlock>
 
-                        <TextBlock Text="Connection details" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
-                        <TextBlock TextWrapping="Wrap" Foreground="#333333"
-                                   Text="If the TV cannot find this PC, enter this address on the TV." />
+                        <TextBlock Text="{l:T ConnectionDetails}" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
+                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource LynkMuted}"
+                                   Text="{l:T ConnectionHelp}" />
                         <TextBox Text="{Binding ConnectionDetails, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                                  Margin="0,4,0,0" BorderThickness="0" Background="Transparent" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Games">
+            <TabItem Header="{l:T TabGames}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12">
-                        <TextBlock Text="Games on the TV" FontWeight="SemiBold" FontSize="16" />
-                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,8" Foreground="#333333"
-                                   Text="Lynk finds games installed through Steam, Epic Games and GOG and shows them on the TV. Hide the ones you do not want there. The TV can only start games from this list." />
-                        <Button Content="Find games again" Command="{Binding FindGamesCommand}" HorizontalAlignment="Left"
+                        <TextBlock Text="{l:T GamesOnTv}" FontWeight="SemiBold" FontSize="16" />
+                        <TextBlock TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{StaticResource LynkMuted}"
+                                   Text="{l:T GamesHelp}" />
+                        <Button Content="{l:T FindGames}" Command="{Binding FindGamesCommand}" HorizontalAlignment="Left"
                                 Padding="16,4" Margin="0,0,0,10" />
                         <ItemsControl ItemsSource="{Binding Games}">
                             <ItemsControl.ItemTemplate>
@@ -115,7 +123,7 @@
                                         <Button DockPanel.Dock="Right" Content="{Binding HideButtonText}" Padding="12,2" MinWidth="100" Margin="6,0,0,0"
                                                 Command="{Binding DataContext.ToggleHiddenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding}" />
-                                        <Button DockPanel.Dock="Right" Content="Remove" Padding="12,2" MinWidth="80"
+                                        <Button DockPanel.Dock="Right" Content="{l:T Remove}" Padding="12,2" MinWidth="80"
                                                 Command="{Binding DataContext.RemoveGameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding}">
                                             <Button.Style>
@@ -131,14 +139,14 @@
                                         </Button>
                                         <StackPanel>
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding Description}" Foreground="#555555" />
-                                            <TextBlock Text="{Binding Detail}" Foreground="#555555" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Description}" Foreground="{StaticResource LynkMuted}" />
+                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource LynkMuted}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DockPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="No games yet. Add a program or a launcher link below." Foreground="#555555">
+                        <TextBlock Text="{l:T NoGames}" Foreground="{StaticResource LynkMuted}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -151,27 +159,27 @@
                             </TextBlock.Style>
                         </TextBlock>
 
-                        <TextBlock Text="Add a game" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
-                        <TextBlock Text="Name" Margin="0,4,0,2" />
+                        <TextBlock Text="{l:T AddGame}" FontWeight="SemiBold" FontSize="16" Margin="0,20,0,4" />
+                        <TextBlock Text="{l:T Name}" Margin="0,4,0,2" />
                         <TextBox Text="{Binding NewGameTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="64"
-                                 AutomationProperties.Name="Game name" />
-                        <Button Content="Choose a program..." Command="{Binding AddProgramCommand}" HorizontalAlignment="Left"
+                                 AutomationProperties.Name="{l:T GameName}" />
+                        <Button Content="{l:T ChooseProgram}" Command="{Binding AddProgramCommand}" HorizontalAlignment="Left"
                                 Padding="16,4" Margin="0,8,0,0" />
-                        <TextBlock Text="Or a launcher link, for example steam://rungameid/..." Margin="0,12,0,2" />
+                        <TextBlock Text="{l:T LinkExample}" Margin="0,12,0,2" />
                         <TextBox Text="{Binding NewGameLink, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.Name="Launcher link" />
-                        <Button Content="Add link" Command="{Binding AddLinkCommand}" HorizontalAlignment="Left"
+                                 AutomationProperties.Name="{l:T LauncherLink}" />
+                        <Button Content="{l:T AddLink}" Command="{Binding AddLinkCommand}" HorizontalAlignment="Left"
                                 Padding="16,4" Margin="0,8,0,0" />
                         <TextBlock Text="{Binding GameMessage}" TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Setup">
+            <TabItem Header="{l:T TabSetup}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12">
-                        <TextBlock Text="This PC" FontWeight="SemiBold" FontSize="16" />
-                        <Button Content="Check this PC" Command="{Binding RunChecksCommand}" HorizontalAlignment="Left"
+                        <TextBlock Text="{l:T ThisPc}" FontWeight="SemiBold" FontSize="16" />
+                        <Button Content="{l:T CheckPc}" Command="{Binding RunChecksCommand}" HorizontalAlignment="Left"
                                 Padding="16,4" Margin="0,8,0,8" />
                         <ItemsControl ItemsSource="{Binding Checks}">
                             <ItemsControl.ItemTemplate>
@@ -180,50 +188,54 @@
                                         <TextBlock FontWeight="SemiBold">
                                             <Run Text="{Binding Title, Mode=OneWay}" /><Run Text=" - " /><Run Text="{Binding Status, Mode=OneWay}" />
                                         </TextBlock>
-                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="#333333" />
+                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{StaticResource LynkMuted}" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <TextBlock Text="{Binding SetupMessage}" TextWrapping="Wrap" Margin="0,4" />
 
-                        <TextBlock Text="Streaming host" FontWeight="SemiBold" FontSize="16" Margin="0,16,0,4" />
+                        <TextBlock Text="{l:T StreamingHost}" FontWeight="SemiBold" FontSize="16" Margin="0,16,0,4" />
                         <TextBlock Text="{Binding StreamingText}" TextWrapping="Wrap" FontWeight="SemiBold" />
                         <Button Content="{Binding StreamingActionText}" Command="{Binding StreamingActionCommand}"
                                 HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,0"
                                 Visibility="{Binding HasStreamingAction, Converter={StaticResource BoolToVis}}" />
                         <StackPanel Margin="0,8,0,0" Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="Network speed to the TV" FontWeight="SemiBold" Margin="0,8,0,4" />
-                            <TextBlock Text="{Binding LinkSpeedText}" TextWrapping="Wrap" Foreground="#333333" />
+                            <TextBlock Text="{l:T LinkSpeed}" FontWeight="SemiBold" Margin="0,8,0,4" />
+                            <TextBlock Text="{Binding LinkSpeedText}" TextWrapping="Wrap" Foreground="{StaticResource LynkMuted}" />
                             <ComboBox ItemsSource="{Binding LinkSpeeds}" SelectedItem="{Binding SelectedLinkSpeed}" DisplayMemberPath="Label"
                                       IsEnabled="{Binding LinkSpeedSupported}" HorizontalAlignment="Left" MinWidth="320" Margin="0,8,0,0"
-                                      AutomationProperties.Name="Network speed to the TV" />
-                            <Button Content="Apply speed" Command="{Binding ApplyLinkSpeedCommand}" IsEnabled="{Binding LinkSpeedSupported}"
+                                      AutomationProperties.Name="{l:T LinkSpeed}" />
+                            <Button Content="{l:T ApplySpeed}" Command="{Binding ApplyLinkSpeedCommand}" IsEnabled="{Binding LinkSpeedSupported}"
                                     HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,16" />
-                            <TextBlock TextWrapping="Wrap" Foreground="#333333"
-                                       Text="You can open the streaming host's own settings page to check it. Your browser will warn that the certificate is not trusted, because the host made it itself; that is expected on this PC." />
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource LynkMuted}"
+                                       Text="{l:T AdminHelp}" />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <Button Content="Open admin page" Command="{Binding OpenStreamingAdminPageCommand}" Padding="16,4" Margin="0,0,8,0" />
-                                <Button Content="Show or hide sign-in" Command="{Binding ToggleLoginCommand}" Padding="16,4" Margin="0,0,8,0" />
-                                <Button Content="Copy password" Command="{Binding CopyPasswordCommand}" Padding="16,4" />
+                                <Button Content="{l:T OpenAdmin}" Command="{Binding OpenStreamingAdminPageCommand}" Padding="16,4" Margin="0,0,8,0" />
+                                <Button Content="{l:T ToggleLogin}" Command="{Binding ToggleLoginCommand}" Padding="16,4" Margin="0,0,8,0" />
+                                <Button Content="{l:T CopyPassword}" Command="{Binding CopyPasswordCommand}" Padding="16,4" />
                             </StackPanel>
                             <TextBox Text="{Binding LoginText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                                     Margin="0,8,0,0" AutomationProperties.Name="Streaming host sign-in"
+                                     Margin="0,8,0,0" AutomationProperties.Name="{l:T StreamingSignIn}"
                                      Visibility="{Binding LoginVisible, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="About">
+            <TabItem Header="{l:T TabAbout}">
                 <StackPanel Margin="12">
-                    <TextBlock Text="{Binding DisplayName, StringFormat=PC name: {0}}" />
-                    <TextBlock Text="{Binding Version, StringFormat=Version: {0}}" Margin="0,4,0,0" />
-                    <Button Content="Export diagnostics" Command="{Binding ExportDiagnosticsCommand}"
+                    <TextBlock Text="{Binding PcNameText}" />
+                    <TextBlock Text="{Binding VersionText}" Margin="0,4,0,0" />
+                    <TextBlock Text="{l:T Language}" Margin="0,12,0,2" />
+                    <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" DisplayMemberPath="Label"
+                              HorizontalAlignment="Left" MinWidth="240" AutomationProperties.Name="{l:T Language}" />
+                    <TextBlock Text="{l:T LanguageHelp}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                    <Button Content="{l:T Export}" Command="{Binding ExportDiagnosticsCommand}"
                             HorizontalAlignment="Left" Padding="16,4" Margin="0,12,0,0" />
                     <TextBlock Text="{Binding LastExportMessage}" TextWrapping="Wrap" Margin="0,8,0,0" />
                     <TextBlock TextWrapping="Wrap" Margin="0,16,0,0"
-                               Text="Gamepad support uses ViGEmBus by Nefarius Software Solutions (BSD-3-Clause). It is downloaded from its official release during setup and is no longer updated by its author." />
+                               Text="{l:T GamepadCredit}" />
                 </StackPanel>
             </TabItem>
         </TabControl>

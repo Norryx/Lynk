@@ -45,37 +45,37 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         if (!sunshine.Installed)
         {
             return new StreamingInfo(StreamingStatus.NotInstalled,
-                "The streaming host is not installed on this PC.", "Install and set up");
+                Texts.Get("HostMissing"), Texts.Get("InstallAction"));
         }
 
         if (!_state.Load().Managed)
         {
             return new StreamingInfo(StreamingStatus.NotManaged,
-                "A streaming host is already installed that Lynk did not set up. Lynk leaves it alone until you let it manage it.",
-                "Let Lynk manage it");
+                Texts.Get("NotManaged"),
+                Texts.Get("ManageTitle"));
         }
 
         if (SettingsOutdated)
         {
             return new StreamingInfo(StreamingStatus.NeedsSetup,
-                "Lynk has an update for the streaming setup: it adds the controller driver, so a gamepad connected to the TV works in games. Windows will ask for administrator approval.", "Apply update");
+                Texts.Get("Outdated"), Texts.Get("ApplyUpdate"));
         }
 
         using var client = CreateClient(sunshine);
         if (client is not null && await client.CheckAsync(ct).ConfigureAwait(false))
         {
-            return new StreamingInfo(StreamingStatus.Ready, "The streaming host is set up and ready.", null);
+            return new StreamingInfo(StreamingStatus.Ready, Texts.Get("HostReady"), null);
         }
 
         if (_state.Load().ConfiguredAt is not null)
         {
             logger?.LogWarning("The streaming host did not answer its local API although setup had run");
             return new StreamingInfo(StreamingStatus.NeedsSetup,
-                "The streaming host is not answering yet. It may still be starting; check again in a moment, or repeat setup.", "Check again");
+                Texts.Get("HostSilent"), Texts.Get("CheckAgain"));
         }
 
         return new StreamingInfo(StreamingStatus.NeedsSetup,
-            "The streaming host needs one-time setup. Windows will ask for administrator approval.", "Finish setup");
+            Texts.Get("NeedsSetup"), Texts.Get("FinishSetup"));
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
+using Lynk.PC.Core;
 
 namespace Lynk.PC.App;
 
@@ -12,9 +13,9 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(Action open, Action exit)
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Open", null, (_, _) => open());
+        menu.Items.Add(Texts.Get("Open"), null, (_, _) => open());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => exit());
+        menu.Items.Add(Texts.Get("Exit"), null, (_, _) => exit());
 
         _icon = new NotifyIcon
         {

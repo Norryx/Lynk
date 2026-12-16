@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Windows;
@@ -43,6 +44,7 @@ public partial class App : Application
     private MainViewModel? _viewModel;
     private TrayIcon? _tray;
     private bool _exiting;
+    private bool _restart;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -87,6 +89,7 @@ public partial class App : Application
 
             _settings = await new JsonSettingsStore(_paths.SettingsFile,
                 _loggerFactory.CreateLogger<JsonSettingsStore>()).LoadAsync();
+            Texts.Use(_settings.Language, CultureInfo.CurrentUICulture);
 
             _certificate = new IdentityCertificateStore(_paths.IdentityCertificateFile,
                 _loggerFactory.CreateLogger<IdentityCertificateStore>()).LoadOrCreate();
@@ -100,9 +103,9 @@ public partial class App : Application
 
             var lan = NetworkInfo.PrivateIPv4Addresses();
             var details = lan.Count == 0
-                ? "No private network address was found. Connect this PC to your home network."
+                ? Texts.Get("NoNetwork")
                 : string.Join(Environment.NewLine, lan.Select(a => $"{a.Address}:{ApiDefaults.Port}  ({a.InterfaceName})"))
-                  + Environment.NewLine + "Identity: " + FormatFingerprint(fingerprint);
+                  + Environment.NewLine + Texts.Get("Identity", FormatFingerprint(fingerprint));
 
             _installer = new SunshineInstaller(Distribution.PinnedSunshine, new HttpFileDownloader(new HttpClient()),
                 new ElevatedProcessRunner(), () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<SunshineInstaller>());
@@ -116,7 +119,7 @@ public partial class App : Application
                 () => Process.Start(new ProcessStartInfo(StreamingHost.AdminAddress) { UseShellExecute = true }),
                 text => Clipboard.SetText(text),
                 UnpairStreamingDeviceAsync, ScanGamesAsync,
-                () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync);
+                () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync, ChangeLanguageAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshPending());
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
@@ -153,7 +156,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             _log?.LogCritical(ex, "Startup failed");
-            MessageBox.Show($"Lynk could not start.\n\n{ex.Message}", "Lynk",
+            MessageBox.Show(Texts.Get("StartFailed", ex.Message), "Lynk",
                 MessageBoxButton.OK, MessageBoxImage.Error);
             await ExitAsync();
         }
@@ -186,7 +189,7 @@ public partial class App : Application
             _log?.LogError(ex, "Companion API failed to start");
             await DisposeAgentAsync();
             _lifecycle.TryApply(new HostEvent.Failed("agent_start_failed",
-                $"The companion API could not start on port {ApiDefaults.Port}. Another program may be using it."));
+                Texts.Get("ApiFailed", ApiDefaults.Port)));
         }
     }
 
@@ -271,17 +274,17 @@ public partial class App : Application
     {
         if (_streaming is null) return "";
         var consent = MessageBox.Show(
-            "Changing the network speed restarts the streaming host. A running stream will end. Windows will ask for administrator approval. Continue?",
-            "Network speed to the TV", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-        if (!consent) return "Nothing was changed.";
+            Texts.Get("SpeedConfirm"),
+            Texts.Get("LinkSpeed"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        if (!consent) return Texts.Get("NothingChanged");
 
         var outcome = await _streaming.ApplyLinkSpeedAsync(mbps, () => _streaming.RunElevatedSetupAsync());
         _log?.LogInformation("Link speed {Mbps} Mbps: {Outcome}", mbps, outcome);
-        if (outcome == ElevatedSetupOutcome.Cancelled) return "Administrator approval was declined. Nothing was changed.";
-        if (outcome == ElevatedSetupOutcome.Failed) return "The speed could not be changed. Export diagnostics for details.";
+        if (outcome == ElevatedSetupOutcome.Cancelled) return Texts.Get("SpeedDeclined");
+        if (outcome == ElevatedSetupOutcome.Failed) return Texts.Get("SpeedFailed");
         return await _streaming.WaitUntilReadyAsync(TimeSpan.FromSeconds(60))
-            ? "The network speed was changed."
-            : "The speed was saved. The streaming host is still starting; check again in a moment.";
+            ? Texts.Get("SpeedChanged")
+            : Texts.Get("SpeedSaved");
     }
 
     private async Task<string> RunStreamingActionAsync(StreamingStatus status)
@@ -294,29 +297,29 @@ public partial class App : Application
             if (await _streaming.WaitUntilReadyAsync(TimeSpan.FromSeconds(20)))
             {
                 await SyncStreamingAppsAsync();
-                return "Streaming is set up.";
+                return Texts.Get("SetUp");
             }
             _checkAgainFailed = true;
-            return "Still not answering. Choose the button again to repeat setup.";
+            return Texts.Get("StillNotAnswering");
         }
         _checkAgainFailed = false;
 
         if (status == StreamingStatus.NotInstalled)
         {
             var consent = MessageBox.Show(
-                "Lynk will download the streaming component and a controller driver, check them, and install them. Windows will ask for administrator approval, once for the install and once to finish setup. Continue?",
-                "Set up streaming", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+                Texts.Get("InstallConfirm"),
+                Texts.Get("InstallTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
             var result = await _installer.InstallAsync(consent);
             _log?.LogInformation("Streaming host install result: {Result}", result);
             if (result != InstallResult.Installed)
             {
                 return result switch
                 {
-                    InstallResult.ConsentRequired => "Nothing was installed.",
-                    InstallResult.NoPinnedRelease => "Automatic install is not available in this build.",
-                    InstallResult.HashMismatch => "The download did not match the expected checksum and was discarded.",
-                    InstallResult.DownloadFailed => "The download failed. Check your internet connection and try again.",
-                    _ => "The installer did not finish. Try again.",
+                    InstallResult.ConsentRequired => Texts.Get("NotInstalledNow"),
+                    InstallResult.NoPinnedRelease => Texts.Get("NoRelease"),
+                    InstallResult.HashMismatch => Texts.Get("Hash"),
+                    InstallResult.DownloadFailed => Texts.Get("Download"),
+                    _ => Texts.Get("Installer"),
                 };
             }
             _streaming.MarkManaged();
@@ -324,9 +327,9 @@ public partial class App : Application
         else if (status == StreamingStatus.NotManaged)
         {
             var consent = MessageBox.Show(
-                "A streaming host is already installed on this PC. To manage it, Lynk will set its sign-in account, limit its settings page to this PC and install a controller driver if there is none. Programs you added to it stay as they are. Continue?",
-                "Let Lynk manage it", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-            if (!consent) return "Nothing was changed.";
+                Texts.Get("ManageConfirm"),
+                Texts.Get("ManageTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+            if (!consent) return Texts.Get("NothingChanged");
             _streaming.MarkManaged();
         }
 
@@ -336,11 +339,11 @@ public partial class App : Application
         if (answering) await SyncStreamingAppsAsync();
         return outcome switch
         {
-            ElevatedSetupOutcome.Done when answering => "Streaming is set up.",
-            ElevatedSetupOutcome.Done => "Setup finished, but the streaming host is slow to start. Choose Check again in a moment.",
-            ElevatedSetupOutcome.ControllerDriverFailed => "Streaming is set up, but the controller driver could not be installed, so a gamepad will not work in games. Check your internet connection and choose Apply update.",
-            ElevatedSetupOutcome.Cancelled => "Setup was cancelled. Choose Finish setup when you are ready.",
-            _ => "Setup did not finish. Export diagnostics from the About tab if this keeps happening.",
+            ElevatedSetupOutcome.Done when answering => Texts.Get("SetUp"),
+            ElevatedSetupOutcome.Done => Texts.Get("SlowStart"),
+            ElevatedSetupOutcome.ControllerDriverFailed => Texts.Get("NoDriver"),
+            ElevatedSetupOutcome.Cancelled => Texts.Get("SetupCancelled"),
+            _ => Texts.Get("SetupFailed"),
         };
     }
 
@@ -348,8 +351,8 @@ public partial class App : Application
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Choose a game",
-            Filter = "Programs and shortcuts (*.exe;*.lnk)|*.exe;*.lnk",
+            Title = Texts.Get("ChooseGame"),
+            Filter = Texts.Get("Filter"),
             CheckFileExists = true,
         };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
@@ -383,6 +386,16 @@ public partial class App : Application
         await agent.DisposeAsync();
     }
 
+    /// <summary>Texts are built once, so another language needs a new start.</summary>
+    private async Task ChangeLanguageAsync(string language)
+    {
+        if (language == _settings.Language) return;
+        _settings = _settings with { Language = language };
+        await new JsonSettingsStore(_paths.SettingsFile, _loggerFactory!.CreateLogger<JsonSettingsStore>()).SaveAsync(_settings);
+        _restart = true;
+        await ExitAsync();
+    }
+
     private async Task ExitAsync()
     {
         if (_exiting) return;
@@ -400,6 +413,8 @@ public partial class App : Application
         _serilog?.Dispose();
         _singleInstance?.ReleaseMutex();
         _singleInstance?.Dispose();
+        // Only now: the new copy needs the single-instance lock and the API port.
+        if (_restart && Environment.ProcessPath is { } program) Process.Start(program)?.Dispose();
         Shutdown();
     }
 }

@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Lynk</string>
-    <string name="home_title">Lynk</string>
+    <string name="app_name" translatable="false">Lynk</string>
+    <string name="home_title" translatable="false">Lynk</string>
     <string name="home_games_title">Games</string>
     <string name="home_games_empty">No games yet. Connect your PC to see your library here.</string>
     <string name="home_pc_title">My PC</string>
@@ -93,7 +93,7 @@
     <string name="library_updating">Updating</string>
     <string name="library_updating_progress">Updating %1$d%%</string>
     <string name="stream_connecting">Connecting to %1$s</string>
-    <string name="stream_ended_title">%1$s</string>
+    <string name="stream_ended_title" translatable="false">%1$s</string>
     <string name="stream_ended_hint">You left the game. Close it on your PC, or leave it running to carry on later.</string>
     <string name="stream_quit_game">Quit game</string>
     <string name="stream_leave_running">Leave game running</string>
@@ -112,17 +112,17 @@
     <string name="quality_measured">Measured: %1$d Mbps from your PC.</string>
     <string name="quality_auto">Automatic</string>
     <string name="quality_recommended">Recommended: %1$d Mbps</string>
-    <string name="quality_value">%1$d Mbps</string>
+    <string name="quality_value" translatable="false">%1$d Mbps</string>
     <string name="quality_selected">%1$s (selected)</string>
     <string name="quality_resolution">Resolution</string>
-    <string name="quality_full_hd">1080p (Full HD)</string>
-    <string name="quality_quad_hd">1440p (Quad HD)</string>
+    <string name="quality_full_hd" translatable="false">1080p (Full HD)</string>
+    <string name="quality_quad_hd" translatable="false">1440p (Quad HD)</string>
     <string name="quality_fps">Frame rate</string>
-    <string name="quality_fps_value">%1$d FPS</string>
+    <string name="quality_fps_value" translatable="false">%1$d FPS</string>
     <string name="quality_codec">Video format</string>
-    <string name="quality_codec_h264">H.264</string>
-    <string name="quality_codec_hevc">HEVC</string>
-    <string name="quality_codec_av1">AV1</string>
+    <string name="quality_codec_h264" translatable="false">H.264</string>
+    <string name="quality_codec_hevc" translatable="false">HEVC</string>
+    <string name="quality_codec_av1" translatable="false">AV1</string>
     <string name="quality_check_again">Check again</string>
     <string name="quality_back">Back</string>
     <string name="quality_log_off">[  ] Record connection log</string>
@@ -139,4 +139,9 @@
     <string name="wake_timeout_body">Check that the PC is plugged into the network by cable, that waking by network is allowed in its BIOS and network adapter, and that Lynk starts with Windows.</string>
     <string name="wake_send_failed">The wake signal could not be sent. Check the TV\'s network connection.</string>
     <string name="wake_unknown_body">Lynk has not learned how to wake this PC yet. Turn it on once with Lynk running and keep this app open for a few seconds.</string>
+    <string name="language_button">Language: %1$s</string>
+    <string name="language_system">same as the TV</string>
+    <string name="language_czech" translatable="false">Čeština</string>
+    <string name="language_english" translatable="false">English</string>
+    <string name="header_pc_state" translatable="false">%1$s • %2$s</string>
 </resources>

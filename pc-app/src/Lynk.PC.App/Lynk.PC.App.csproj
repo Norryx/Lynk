@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\lynk.ico" />
+    <Resource Include="Assets\logo.png" />
   </ItemGroup>
 
   <ItemGroup>
