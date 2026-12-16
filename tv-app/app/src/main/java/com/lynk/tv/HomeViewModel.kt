@@ -35,6 +35,8 @@ import com.lynk.tv.pairing.PairedHost
 import com.lynk.tv.pairing.PairingFlow
 import com.lynk.tv.pairing.PairingState
 import com.lynk.tv.pairing.PinTrustManager
+import com.lynk.tv.readiness.ReadinessFlow
+import com.lynk.tv.readiness.ReadinessUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -61,6 +63,7 @@ sealed interface Screen {
     data object Paired : Screen
     data object Library : Screen
     data object Wake : Screen
+    data object Readiness : Screen
 }
 
 sealed interface LibraryUi {
@@ -157,6 +160,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** The host id whose wake data was read since it last went quiet. */
     private var wakeLearnedFor: String? = null
+
+    private val _readiness = MutableStateFlow(ReadinessUi())
+    val readiness: StateFlow<ReadinessUi> = _readiness.asStateFlow()
+    private var readinessJob: Job? = null
 
     private var lastLaunched: GameDto? = null
     private var launchJob: Job? = null
@@ -298,7 +305,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 is LaunchUi.Streaming -> Unit
                 else -> backToLibrary()
             }
-            Screen.Discover, Screen.Paired, Screen.Wake -> goHome()
+            Screen.Discover, Screen.Paired, Screen.Wake, Screen.Readiness -> goHome()
         }
     }
 
@@ -308,6 +315,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         wakeJob?.cancel()
         launchJob?.cancel()
         libraryJob?.cancel()
+        readinessJob?.cancel()
         _launch.value = LaunchUi.Idle
         stopDiscovery()
         pairingJob?.cancel()
@@ -623,7 +631,45 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         pollOnce()
     }
 
-    fun finishPairing() = goHome()
+    /** The readiness check is shown once by itself, after the first pairing; later only on request. */
+    fun finishPairing() {
+        viewModelScope.launch {
+            if (container.settings.readinessSeen.first()) goHome() else openReadiness()
+        }
+    }
+
+    // ---- readiness ----
+
+    fun openReadiness() {
+        _screen.value = Screen.Readiness
+        checkReadiness()
+    }
+
+    fun closeReadiness() = goHome()
+
+    fun checkReadiness() {
+        readinessJob?.cancel()
+        _readiness.value = ReadinessUi()
+        readinessJob = viewModelScope.launch {
+            container.settings.setReadinessSeen()
+            ReadinessFlow(::pingPc, container.networkLink, container.decoders, container.gamepad)
+                .run().collect { _readiness.value = it }
+        }
+    }
+
+    /** One answer from the PC over an already open connection, or null. The first call pays for the TLS handshake. */
+    private suspend fun pingPc(): Long? {
+        val host = container.pairedHost.load()?.first ?: return null
+        val api = HostApi(
+            HostTls.client(PinTrustManager(host.fingerprint)).newBuilder()
+                .connectTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).build(),
+            HostApi.baseUrl(host.address, host.port),
+        )
+        if (api.health() !is ApiResult.Ok) return null
+        val start = System.nanoTime()
+        if (api.health() !is ApiResult.Ok) return null
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+    }
 
     fun forget() {
         viewModelScope.launch {

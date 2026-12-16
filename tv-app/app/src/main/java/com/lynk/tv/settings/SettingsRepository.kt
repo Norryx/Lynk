@@ -68,6 +68,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { prefs -> prefs[CONTROLLER_ONLY] = enabled }
     }
 
+    /** Whether the readiness check has been shown once, after the first pairing. */
+    val readinessSeen: Flow<Boolean> = store.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences()) else throw e
+        }
+        .map { prefs -> prefs[READINESS_SEEN] == true }
+
+    suspend fun setReadinessSeen() {
+        store.edit { prefs -> prefs[READINESS_SEEN] = true }
+    }
+
     /** Null means automatic. */
     suspend fun chooseCodec(codec: VideoCodec) {
         store.edit { prefs -> prefs[VIDEO_CODEC] = codec.name }
@@ -105,6 +116,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     private companion object {
         val DEVICE_ID = stringPreferencesKey("device_id")
+        val READINESS_SEEN = booleanPreferencesKey("readiness_seen")
         val RECORD_STREAM = booleanPreferencesKey("record_stream")
         val CONTROLLER_ONLY = booleanPreferencesKey("library_controller_only")
         val QUALITY_CHOICE = intPreferencesKey("quality_mbps")

@@ -32,6 +32,7 @@ import com.lynk.tv.ui.pairing.PairedScreen
 import com.lynk.tv.ui.pairing.PairingScreen
 import com.lynk.tv.ui.quality.QualityPanel
 import com.lynk.tv.ui.quality.pictureLabel
+import com.lynk.tv.ui.readiness.ReadinessScreen
 import com.lynk.tv.ui.theme.LynkTheme
 import com.lynk.tv.ui.wake.WakeScreen
 import kotlinx.coroutines.launch
@@ -159,7 +160,17 @@ class MainActivity : ComponentActivity() {
                                 WakeScreen(it.name, it.wakeMac != null, wake, onWake = viewModel::wakePc, onBack = viewModel::back)
                             }
                             Screen.Paired -> paired?.let {
-                                PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)
+                                PairedScreen(
+                                    it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back,
+                                    onCheckReadiness = viewModel::openReadiness,
+                                )
+                            }
+                            Screen.Readiness -> {
+                                val readiness by viewModel.readiness.collectAsStateWithLifecycle()
+                                ReadinessScreen(
+                                    paired?.name.orEmpty(), readiness,
+                                    onContinue = viewModel::closeReadiness, onCheckAgain = viewModel::checkReadiness,
+                                )
                             }
                         }
                     }

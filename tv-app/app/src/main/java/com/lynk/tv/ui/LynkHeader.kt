@@ -3,7 +3,6 @@ package com.lynk.tv.ui
 import android.content.Context
 import android.hardware.input.InputManager
 import android.text.format.DateFormat
-import android.view.InputDevice
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,12 +74,6 @@ private fun Chip(text: String, dot: androidx.compose.ui.graphics.Color? = null) 
         Text(text, Modifier.widthIn(max = 420.dp), fontSize = 16.sp, color = LynkColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
-private fun connectedGamepad(): String? = InputDevice.getDeviceIds().asSequence()
-    .mapNotNull { InputDevice.getDevice(it) }
-    // A real pad has sticks too; some TVs list a search or remote service with gamepad buttons only.
-    .firstOrNull { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_GAMEPAD) && it.supportsSource(InputDevice.SOURCE_JOYSTICK) }
-    ?.name
 
 @Composable
 private fun gamepadName(): String? {

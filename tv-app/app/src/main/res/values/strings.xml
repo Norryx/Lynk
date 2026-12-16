@@ -156,4 +156,23 @@
     <string name="library_controller_partial">Partial controller support</string>
     <string name="library_no_controller_games">No game here is known to support a controller.</string>
     <string name="library_show_all">Show all games</string>
+    <string name="paired_readiness">Check readiness</string>
+    <string name="readiness_title">Checking that you can play</string>
+    <string name="readiness_done_title">Readiness check</string>
+    <string name="readiness_between">Between this TV and %1$s</string>
+    <string name="readiness_running">Checking...</string>
+    <string name="readiness_network">Home network</string>
+    <string name="readiness_network_ms">%1$d ms</string>
+    <string name="readiness_network_failed">PC did not answer</string>
+    <string name="readiness_network_failed_hint">Check that the PC is on, Lynk is running and both are on the same network.</string>
+    <string name="readiness_decoder">Video decoder of this TV</string>
+    <string name="readiness_decoder_hevc">HEVC 1080p60</string>
+    <string name="readiness_decoder_h264">H.264 1080p60</string>
+    <string name="readiness_decoder_h264_hint">Choose H.264 as the video format in Picture quality.</string>
+    <string name="readiness_decoder_none">Not found</string>
+    <string name="readiness_decoder_none_hint">This TV reports no hardware decoder for 1080p60. Streaming may stutter.</string>
+    <string name="readiness_gamepad">Gamepad</string>
+    <string name="readiness_gamepad_none">None connected</string>
+    <string name="readiness_gamepad_none_hint">Connect a gamepad to the TV before playing. The remote works for the menus.</string>
+    <string name="readiness_continue">Continue</string>
 </resources>

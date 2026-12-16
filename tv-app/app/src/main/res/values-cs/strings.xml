@@ -141,4 +141,23 @@
     <string name="library_controller_partial">Částečná podpora ovladače</string>
     <string name="library_no_controller_games">U žádné z her není známá podpora ovladače.</string>
     <string name="library_show_all">Zobrazit všechny hry</string>
+    <string name="paired_readiness">Zkontrolovat připravenost</string>
+    <string name="readiness_title">Ověřuji připravenost ke hraní</string>
+    <string name="readiness_done_title">Kontrola připravenosti</string>
+    <string name="readiness_between">Mezi touto televizí a %1$s</string>
+    <string name="readiness_running">Kontroluji...</string>
+    <string name="readiness_network">Domácí síť</string>
+    <string name="readiness_network_ms">%1$d ms</string>
+    <string name="readiness_network_failed">Počítač neodpověděl</string>
+    <string name="readiness_network_failed_hint">Zkontrolujte, že je počítač zapnutý, běží na něm Lynk a obě zařízení jsou ve stejné síti.</string>
+    <string name="readiness_decoder">Dekodér videa v televizi</string>
+    <string name="readiness_decoder_hevc">HEVC 1080p60</string>
+    <string name="readiness_decoder_h264">H.264 1080p60</string>
+    <string name="readiness_decoder_h264_hint">V Kvalitě obrazu zvolte formát videa H.264.</string>
+    <string name="readiness_decoder_none">Nenalezen</string>
+    <string name="readiness_decoder_none_hint">Televize nehlásí hardwarový dekodér pro 1080p60. Přenos se může sekat.</string>
+    <string name="readiness_gamepad">Herní ovladač</string>
+    <string name="readiness_gamepad_none">Žádný nepřipojen</string>
+    <string name="readiness_gamepad_none_hint">Před hraním připojte k televizi gamepad. V nabídkách stačí dálkový ovladač.</string>
+    <string name="readiness_continue">Pokračovat</string>
 </resources>

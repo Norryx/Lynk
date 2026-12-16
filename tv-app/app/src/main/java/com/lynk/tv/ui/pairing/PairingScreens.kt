@@ -4,6 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +41,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.lynk.tv.DiscoverUi
 import com.lynk.tv.HostTarget
@@ -62,16 +65,24 @@ object PairingTags {
     const val Code = "pairing_code"
     const val Cancel = "pairing_cancel"
     const val Forget = "paired_forget"
+    const val Readiness = "paired_readiness"
 }
 
 @Composable
 private fun Page(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 27.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = 16.dp, bottom = 27.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(title, style = MaterialTheme.typography.displaySmall, color = LynkColors.TextPrimary)
-        content()
+        Column(
+            Modifier.width(864.dp).background(LynkColors.Card.copy(alpha = 0.55f), shape).border(1.dp, LynkColors.CardBorder, shape)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary)
+            content()
+        }
     }
 }
 
@@ -109,7 +120,7 @@ fun DiscoverScreen(
             state.searching -> Body(stringResource(R.string.discover_searching))
             else -> {
                 Text(stringResource(R.string.discover_empty_title), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextPrimary)
-                Body(stringResource(R.string.discover_empty_body), Modifier.width(900.dp))
+                Body(stringResource(R.string.discover_empty_body), Modifier.fillMaxWidth())
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -130,7 +141,7 @@ fun ManualScreen(state: ManualUi, onConnect: (String) -> Unit) {
     var focused by remember { mutableStateOf(false) }
 
     Page(stringResource(R.string.manual_title)) {
-        Body(stringResource(R.string.manual_hint), Modifier.width(900.dp))
+        Body(stringResource(R.string.manual_hint), Modifier.fillMaxWidth())
         BasicTextField(
             value = text,
             onValueChange = { text = it },
@@ -162,7 +173,7 @@ fun ManualScreen(state: ManualUi, onConnect: (String) -> Unit) {
 }
 
 @Composable
-private fun ErrorText(text: String) = Text(text, fontSize = 20.sp, color = LynkColors.StatusError, modifier = Modifier.width(900.dp))
+private fun ErrorText(text: String) = Text(text, fontSize = 20.sp, color = LynkColors.StatusError, modifier = Modifier.fillMaxWidth())
 
 @Composable
 fun PairingScreen(target: HostTarget, state: PairingState?, onCancel: () -> Unit, onTryAgain: () -> Unit, onDone: () -> Unit) {
@@ -178,10 +189,12 @@ fun PairingScreen(target: HostTarget, state: PairingState?, onCancel: () -> Unit
             is PairingState.ShowCode -> {
                 Text(
                     state.code.chunked(3).joinToString(" "),
-                    fontSize = 96.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
-                    color = LynkColors.TextPrimary, modifier = Modifier.testTag(PairingTags.Code),
+                    fontSize = 80.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                    color = LynkColors.FocusRing,
+                    modifier = Modifier.background(LynkColors.Background, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 28.dp, vertical = 4.dp).testTag(PairingTags.Code),
                 )
-                Body(stringResource(R.string.pairing_code_help), Modifier.width(900.dp))
+                Body(stringResource(R.string.pairing_code_help), Modifier.fillMaxWidth())
                 val left by produceState(secondsLeft(state.deadlineMs), state.deadlineMs) {
                     while (true) { value = secondsLeft(state.deadlineMs); delay(500) }
                 }
@@ -221,7 +234,7 @@ private fun Outcome(message: String, primary: FocusRequester, onTryAgain: () -> 
 }
 
 @Composable
-fun PairedScreen(host: PairedHost, statusLabel: String, onForget: () -> Unit, onBack: () -> Unit) {
+fun PairedScreen(host: PairedHost, statusLabel: String, onForget: () -> Unit, onBack: () -> Unit, onCheckReadiness: () -> Unit = {}) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Page(stringResource(R.string.paired_title)) {
@@ -231,6 +244,7 @@ fun PairedScreen(host: PairedHost, statusLabel: String, onForget: () -> Unit, on
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             LynkButton(stringResource(R.string.back), onBack, Modifier.focusRequester(first))
+            LynkButton(stringResource(R.string.paired_readiness), onCheckReadiness, Modifier.testTag(PairingTags.Readiness))
             LynkButton(stringResource(R.string.paired_forget), onForget, Modifier.testTag(PairingTags.Forget))
         }
     }

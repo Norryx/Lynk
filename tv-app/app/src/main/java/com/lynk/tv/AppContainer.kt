@@ -9,6 +9,9 @@ import com.lynk.tv.logging.FileLogSink
 import com.lynk.tv.pairing.KeystoreSecretBox
 import com.lynk.tv.pairing.PairedHostCertificates
 import com.lynk.tv.pairing.PairedHostStore
+import com.lynk.tv.readiness.DecoderCandidate
+import com.lynk.tv.readiness.deviceDecoders
+import com.lynk.tv.ui.connectedGamepad
 import com.lynk.tv.settings.SettingsRepository
 import com.lynk.tv.stream.LinkType
 import com.lynk.tv.stream.StreamRecorder
@@ -32,6 +35,8 @@ class AppContainer(context: Context) {
     val discovery = HostDiscovery(context)
     val streamEngine = MoonlightEngine(context, StreamRecorder(streamSink))
     val networkLink: () -> LinkType = { currentLink(context.applicationContext) }
+    val decoders: () -> List<DecoderCandidate> = ::deviceDecoders
+    val gamepad: () -> String? = ::connectedGamepad
     val streams = StreamCoordinator(streamEngine, PairedHostCertificates(pairedHost)) { api -> StreamSetup(api, streamEngine) }
 
     init {
