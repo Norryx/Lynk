@@ -12,7 +12,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +49,8 @@ object QualityTags {
     const val Record = "quality_record"
     const val BitrateMenu = "quality_bitrate_menu"
     const val CodecMenu = "quality_codec_menu"
+    const val FpsMenu = "quality_fps_menu"
+    const val FpsAboveScreen = "quality_fps_above_screen"
     fun bitrate(mbps: Int) = "quality_mbps_$mbps"
     fun resolution(value: VideoResolution) = "quality_resolution_${value.name}"
     fun fps(value: VideoFps) = "quality_fps_${value.name}"
@@ -108,13 +109,23 @@ fun QualityPanel(
                 }
 
                 Section(R.string.quality_fps)
-                Choices {
-                    VideoFps.entries.forEachIndexed { i, fps ->
-                        LynkButton(
-                            stringResource(R.string.quality_fps_value, fps.value), { onFps(fps) },
-                            Modifier.rowEnds(i, VideoFps.entries.size).testTag(QualityTags.fps(fps)), compact = true, selected = state.fps == fps,
-                        )
-                    }
+                Dropdown(
+                    header = stringResource(R.string.quality_fps_value, state.fps.value),
+                    headerModifier = Modifier.focusRequester(headers.getValue(Menu.Fps)).testTag(QualityTags.FpsMenu),
+                    headerSelected = null,
+                    open = open == Menu.Fps,
+                    onToggle = { open = if (open == Menu.Fps) null else Menu.Fps },
+                    options = VideoFps.entries,
+                    current = state.fps,
+                    label = { stringResource(R.string.quality_fps_value, it.value) },
+                    tag = QualityTags::fps,
+                    onPick = { onFps(it); collapse(Menu.Fps) },
+                )
+                if (state.fps.aboveScreen(state.screenHz)) {
+                    Text(
+                        stringResource(R.string.quality_fps_above_screen, state.screenHz ?: 0),
+                        Modifier.testTag(QualityTags.FpsAboveScreen), fontSize = 15.sp, color = LynkColors.StatusProgress,
+                    )
                 }
 
                 Section(R.string.quality_bitrate)
@@ -191,7 +202,7 @@ private fun Modifier.rowEnds(index: Int, count: Int) = focusProperties {
     if (index == count - 1) right = FocusRequester.Cancel
 }
 
-private enum class Menu { Bitrate, Codec }
+private enum class Menu { Fps, Bitrate, Codec }
 
 /** "1440p • 60 FPS": the resolution together with the frame rate that is chosen. */
 @Composable
@@ -251,6 +262,3 @@ private fun <T> Dropdown(
 @Composable
 private fun Section(title: Int) =
     Text(stringResource(title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextSecondary)
-
-@Composable
-private fun Choices(content: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }

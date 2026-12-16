@@ -85,6 +85,8 @@ data class QualityUi(
     val fps: VideoFps = VideoFps.Fps60,
     /** From the PC, see [VideoResolution.available]. */
     val maxHeight: Int? = null,
+    /** The highest refresh rate of the TV's screen, null when unknown. */
+    val screenHz: Int? = null,
 ) {
     /** What a stream that starts now would use. */
     val usedResolution: VideoResolution get() = resolution.within(maxHeight)
@@ -206,6 +208,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun openQuality() {
         _notice.value = null
+        _quality.update { it.copy(screenHz = container.screenHz()) }
         _qualityOpen.value = true
         checkNetwork()
     }
@@ -270,6 +273,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     stored.resolution,
                     stored.fps,
                     _quality.value.maxHeight,
+                    _quality.value.screenHz,
                 )
             }
             show(NetworkCheck.Running)

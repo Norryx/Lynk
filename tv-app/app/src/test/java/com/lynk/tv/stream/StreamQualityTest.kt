@@ -26,7 +26,9 @@ class StreamQualityTest {
         assertEquals(VideoCodec.Hevc, QualitySettings().codec)
         assertEquals(VideoResolution.FullHd, QualitySettings().resolution)
         assertEquals(VideoFps.Fps60, QualitySettings().fps)
-        assertEquals(listOf(30, 60), VideoFps.entries.map { it.value })
+        assertEquals(listOf(30, 60, 90, 100, 120), VideoFps.entries.map { it.value })
+        assertEquals(listOf(90, 100, 120), VideoFps.entries.filter { it.aboveScreen(60) }.map { it.value })
+        assertEquals(emptyList<VideoFps>(), VideoFps.entries.filter { it.aboveScreen(null) })
         assertEquals(listOf("neverh265", "forceh265", "forceav1"), VideoCodec.entries.map { it.moonlightValue })
         assertEquals(listOf("1920x1080", "2560x1440", "3840x2160"), VideoResolution.entries.map { it.moonlightValue })
     }

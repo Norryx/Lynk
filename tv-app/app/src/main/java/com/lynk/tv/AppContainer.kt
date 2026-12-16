@@ -12,6 +12,7 @@ import com.lynk.tv.pairing.PairedHostStore
 import com.lynk.tv.readiness.DecoderCandidate
 import com.lynk.tv.readiness.deviceDecoders
 import com.lynk.tv.ui.connectedGamepad
+import com.lynk.tv.stream.screenRefreshHz
 import com.lynk.tv.settings.SettingsRepository
 import com.lynk.tv.stream.LinkType
 import com.lynk.tv.stream.StreamRecorder
@@ -37,6 +38,7 @@ class AppContainer(context: Context) {
     val networkLink: () -> LinkType = { currentLink(context.applicationContext) }
     val decoders: () -> List<DecoderCandidate> = ::deviceDecoders
     val gamepad: () -> String? = ::connectedGamepad
+    val screenHz: () -> Int? = { screenRefreshHz(context.applicationContext) }
     val streams = StreamCoordinator(streamEngine, PairedHostCertificates(pairedHost)) { api -> StreamSetup(api, streamEngine) }
 
     init {

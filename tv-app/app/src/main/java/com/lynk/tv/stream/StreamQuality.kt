@@ -19,7 +19,12 @@ enum class VideoResolution(val moonlightValue: String, val height: Int) {
     fun within(maxHeight: Int?): VideoResolution = if (this in available(maxHeight)) this else available(maxHeight).last()
 }
 
-enum class VideoFps(val value: Int) { Fps30(30), Fps60(60) }
+enum class VideoFps(val value: Int) {
+    Fps30(30), Fps60(60), Fps90(90), Fps100(100), Fps120(120);
+
+    /** True when the TV's screen cannot show every frame of this rate. False while its refresh rate is unknown. */
+    fun aboveScreen(refreshHz: Int?): Boolean = refreshHz != null && value > refreshHz
+}
 
 /**
  * The stored choice. [chosenMbps] null means automatic. The measurement belongs to the link it was taken on and

@@ -175,4 +175,5 @@
     <string name="readiness_gamepad_none">None connected</string>
     <string name="readiness_gamepad_none_hint">Connect a gamepad to the TV before playing. The remote works for the menus.</string>
     <string name="readiness_continue">Continue</string>
+    <string name="quality_fps_above_screen">This TV screen shows at most %1$d Hz. A higher frame rate uses more of the network without a smoother picture.</string>
 </resources>

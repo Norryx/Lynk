@@ -160,4 +160,5 @@
     <string name="readiness_gamepad_none">Žádný nepřipojen</string>
     <string name="readiness_gamepad_none_hint">Před hraním připojte k televizi gamepad. V nabídkách stačí dálkový ovladač.</string>
     <string name="readiness_continue">Pokračovat</string>
+    <string name="quality_fps_above_screen">Obrazovka televize zobrazí nejvýše %1$d Hz. Vyšší snímková frekvence víc zatíží síť, ale obraz plynulejší nebude.</string>
 </resources>

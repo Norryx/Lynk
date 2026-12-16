@@ -77,8 +77,8 @@ class QualityPanelTest {
     fun the_d_pad_reaches_every_control_and_done_closes() {
         var closed = 0
         show(onClose = { closed++ })
-        val wanted = VideoResolution.entries.map(QualityTags::resolution) + VideoFps.entries.map(QualityTags::fps) +
-            listOf(QualityTags.Auto, QualityTags.BitrateMenu, QualityTags.CodecMenu, QualityTags.Check, QualityTags.Record, QualityTags.Done)
+        val wanted = VideoResolution.entries.map(QualityTags::resolution) +
+            listOf(QualityTags.FpsMenu, QualityTags.Auto, QualityTags.BitrateMenu, QualityTags.CodecMenu, QualityTags.Check, QualityTags.Record, QualityTags.Done)
 
         assertEquals(emptyList<String>(), wanted - reach(wanted))
         rule.onNodeWithTag(QualityTags.Done).assertIsFocused()
@@ -110,6 +110,23 @@ class QualityPanelTest {
         assertEquals(50, picked)
         rule.onNodeWithTag(QualityTags.BitrateMenu).assertIsFocused()
         rule.onNodeWithTag(QualityTags.bitrate(10)).assertDoesNotExist()
+    }
+
+    @Test
+    fun the_frame_rate_list_offers_all_five_and_warns_above_the_screen() {
+        var picked: VideoFps? = null
+        rule.setContent { LynkTheme { QualityPanel(QualityUi(fps = VideoFps.Fps120, screenHz = 60), {}, {}, {}, { picked = it }, {}, {}, {}) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag(QualityTags.FpsAboveScreen).assertExists()
+
+        walkTo(QualityTags.FpsMenu)
+        press(Key.DirectionCenter)
+        VideoFps.entries.forEach { rule.onNodeWithTag(QualityTags.fps(it)).assertExists() }
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+
+        assertEquals(VideoFps.Fps100, picked)
+        rule.onNodeWithTag(QualityTags.FpsMenu).assertIsFocused()
     }
 
     @Test
