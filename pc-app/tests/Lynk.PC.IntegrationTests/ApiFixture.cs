@@ -52,6 +52,12 @@ internal sealed class FakeStatus : IGameStatusReader
     public GameUpdate? Read(GameEntry game) => Updates.GetValueOrDefault(game.Id);
 }
 
+internal sealed class FakeControllers : IGameControllerSupport
+{
+    public Dictionary<string, string> Support { get; } = [];
+    public string? Of(GameEntry game) => Support.GetValueOrDefault(game.Id);
+}
+
 internal sealed class FakeArtwork : IGameArtwork
 {
     public Dictionary<string, byte[]> Files { get; } = [];
@@ -111,6 +117,7 @@ internal sealed class ApiFixture : IAsyncDisposable
     public FakeStatus Status { get; } = new();
     public FakeArtwork Artwork { get; } = new();
     public FakeStopper Stopper { get; } = new();
+    public FakeControllers Controllers { get; } = new();
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -127,7 +134,7 @@ internal sealed class ApiFixture : IAsyncDisposable
         _app = CompanionApi.Build(new CompanionApiOptions(
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
-            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0));
+            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers));
 
         var handler = new HttpClientHandler
         {

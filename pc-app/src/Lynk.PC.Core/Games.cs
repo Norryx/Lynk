@@ -75,6 +75,12 @@ public interface IGameArtwork
     GameArtworkFile? Load(GameEntry game);
 }
 
+/// <summary>Controller support of a game: "full", "partial", or null when its launcher says nothing Lynk can read.</summary>
+public interface IGameControllerSupport
+{
+    string? Of(GameEntry game);
+}
+
 /// <summary>What one launcher scan found. <see cref="Available"/> is false when the launcher is absent or unreadable.</summary>
 public sealed record GameScanResult(string Source, bool Available, IReadOnlyList<DiscoveredGame> Games);
 

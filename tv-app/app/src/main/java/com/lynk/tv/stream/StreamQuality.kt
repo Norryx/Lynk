@@ -6,9 +6,9 @@ enum class LinkType { Ethernet, Wifi5, Wifi24, Unknown }
 /** Video format asked from the PC. [moonlightValue] is what the Moonlight module reads. */
 enum class VideoCodec(val moonlightValue: String) { H264("neverh265"), Hevc("forceh265"), Av1("forceav1") }
 
-enum class VideoResolution(val moonlightValue: String) { FullHd("1920x1080"), QuadHd("2560x1440") }
+enum class VideoResolution(val moonlightValue: String) { FullHd("1920x1080"), QuadHd("2560x1440"), Uhd("3840x2160") }
 
-enum class VideoFps(val value: Int) { Fps30(30), Fps59(59), Fps60(60) }
+enum class VideoFps(val value: Int) { Fps30(30), Fps60(60) }
 
 /**
  * The stored choice. [chosenMbps] null means automatic. The measurement belongs to the link it was taken on and
@@ -24,7 +24,7 @@ data class QualitySettings(
 )
 
 object StreamQuality {
-    val PRESETS = listOf(10, 20, 30, 35, 40, 45, 50)
+    val PRESETS = listOf(10, 20, 30, 40, 50, 60)
 
     private const val MAX_RUNS = 6
 

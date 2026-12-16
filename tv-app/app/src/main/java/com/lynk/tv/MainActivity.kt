@@ -30,7 +30,8 @@ import com.lynk.tv.ui.pairing.DiscoverScreen
 import com.lynk.tv.ui.pairing.ManualScreen
 import com.lynk.tv.ui.pairing.PairedScreen
 import com.lynk.tv.ui.pairing.PairingScreen
-import com.lynk.tv.ui.quality.QualityScreen
+import com.lynk.tv.ui.quality.QualityPanel
+import com.lynk.tv.ui.quality.pictureLabel
 import com.lynk.tv.ui.theme.LynkTheme
 import com.lynk.tv.ui.wake.WakeScreen
 import kotlinx.coroutines.launch
@@ -80,8 +81,23 @@ class MainActivity : ComponentActivity() {
                 val library by viewModel.library.collectAsStateWithLifecycle()
                 val launch by viewModel.launch.collectAsStateWithLifecycle()
                 val quality by viewModel.quality.collectAsStateWithLifecycle()
+                val qualityOpen by viewModel.qualityOpen.collectAsStateWithLifecycle()
+                val controllerOnly by viewModel.controllerOnly.collectAsStateWithLifecycle()
 
                 BackHandler(enabled = screen != Screen.Home) { viewModel.back() }
+
+                if (qualityOpen) {
+                    QualityPanel(
+                        quality,
+                        onChoose = viewModel::chooseQuality,
+                        onCodec = viewModel::chooseCodec,
+                        onResolution = viewModel::chooseResolution,
+                        onFps = viewModel::chooseFps,
+                        onCheckAgain = viewModel::checkNetwork,
+                        onRecord = viewModel::setRecordStream,
+                        onClose = viewModel::closeQuality,
+                    )
+                }
 
                 // Home draws the header itself; every other screen gets the same one above it.
                 Column(Modifier.fillMaxSize().background(LynkColors.Background)) {
@@ -103,16 +119,6 @@ class MainActivity : ComponentActivity() {
                                 language = AppLanguage.current(this@MainActivity),
                                 onChangeLanguage = { AppLanguage.choose(this@MainActivity, AppLanguage.current(this@MainActivity).next()) },
                             )
-                            Screen.Quality -> QualityScreen(
-                                quality,
-                                onChoose = viewModel::chooseQuality,
-                                onCodec = viewModel::chooseCodec,
-                                onResolution = viewModel::chooseResolution,
-                                onFps = viewModel::chooseFps,
-                                onCheckAgain = viewModel::checkNetwork,
-                                onRecord = viewModel::setRecordStream,
-                                onBack = viewModel::back,
-                            )
                             Screen.Discover -> DiscoverScreen(
                                 state = discover,
                                 onSelect = viewModel::selectHost,
@@ -132,6 +138,10 @@ class MainActivity : ComponentActivity() {
                                     LibraryScreen(
                                         library, onLaunch = viewModel::launchGame, onRetry = viewModel::loadLibrary, onBack = viewModel::back,
                                         artwork = viewModel::artwork,
+                                        pictureSetting = pictureLabel(quality.resolution, quality.fps),
+                                        onOpenQuality = viewModel::openQuality,
+                                        controllerOnly = controllerOnly,
+                                        onControllerOnly = viewModel::setControllerOnly,
                                     )
                                 } else {
                                     LaunchScreen(

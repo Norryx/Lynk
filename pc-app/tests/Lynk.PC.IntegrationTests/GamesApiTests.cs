@@ -301,6 +301,21 @@ public class GamesApiTests
     }
 
     [Fact]
+    public async Task Controller_support_is_sent_in_the_list_and_for_one_game_and_is_null_when_unknown()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        async Task<JsonElement> Listed() => (await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)))).GetProperty("items")[0];
+        Assert.Equal(JsonValueKind.Null, (await Listed()).GetProperty("controllerSupport").ValueKind);
+
+        f.Controllers.Support[game.Id] = "partial";
+
+        Assert.Equal("partial", (await Listed()).GetProperty("controllerSupport").GetString());
+        var one = await Json(await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}", token)));
+        Assert.Equal("partial", one.GetProperty("controllerSupport").GetString());
+    }
+
+    [Fact]
     public async Task Stopping_a_game_needs_a_credential_and_reports_what_happened()
     {
         var (f, token, game) = await ReadyAsync();

@@ -44,6 +44,8 @@ data class GameDto(
     val updateProgress: Int? = null,
     /** Present when the PC has a preview picture; the picture itself is fetched by game id. */
     val artworkUrl: String? = null,
+    /** "full" or "partial" controller support, null when the PC cannot tell (contract 0.4.7). */
+    val controllerSupport: String? = null,
     /** Whether the game's programs run on the PC now; sent for one game only, null when the PC cannot tell (contract 0.4.6). */
     val running: Boolean? = null,
     /** Its programs run without a window: closing, or still starting (contract 0.4.6). */

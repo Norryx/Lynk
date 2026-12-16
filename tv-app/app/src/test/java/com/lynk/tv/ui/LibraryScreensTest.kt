@@ -3,6 +3,14 @@ package com.lynk.tv.ui
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isFocused
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertCountEquals
@@ -64,7 +72,7 @@ class LibraryScreensTest {
 
         assertEquals(games[0], launched)
         rule.onNodeWithText("Hades").assertExists()
-        rule.onNodeWithText("Not found on the PC").assertExists()
+        rule.onNodeWithText("Not found on the PC", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -188,7 +196,8 @@ class LibraryScreensTest {
                 LibraryScreen(LibraryUi.Loaded(listOf(GameDto("r", "Rocket League", updating = true, updateProgress = 12))), {}, {}, {})
             }
         }
-        rule.onNodeWithText("Updating 12%").assertExists()
+        rule.onNodeWithTag(LibraryTags.HeroStatus).assertTextEquals("Updating 12%")
+        rule.onAllNodesWithText("Updating 12%", useUnmergedTree = true).assertCountEquals(2) // hero and tile
     }
 
     @Test
@@ -196,7 +205,8 @@ class LibraryScreensTest {
         rule.setContent {
             LynkTheme { LibraryScreen(LibraryUi.Loaded(listOf(GameDto("r", "Rocket League", updatePending = true))), {}, {}, {}) }
         }
-        rule.onNodeWithText("Update needed").assertExists()
+        rule.onNodeWithTag(LibraryTags.HeroStatus).assertTextEquals("Update needed")
+        rule.onAllNodesWithText("Update needed", useUnmergedTree = true).assertCountEquals(2)
     }
 
     @Test
@@ -237,5 +247,101 @@ class LibraryScreensTest {
 
         rule.onAllNodesWithTag(LibraryTags.Artwork, useUnmergedTree = true).assertCountEquals(1) // Doom keeps its initials
         rule.onNodeWithText("DO").assertExists()
+        rule.onNodeWithTag(LibraryTags.HeroArtwork).assertExists()
+    }
+
+    @Test
+    fun the_hero_follows_the_tiles_and_play_starts_the_game_it_shows() {
+        var launched: GameDto? = null
+        rule.setContent { LynkTheme { LibraryScreen(LibraryUi.Loaded(games), { launched = it }, {}, {}) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Doom Eternal")
+
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").performKeyInput { pressKey(Key.DirectionRight) }
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Hades")
+
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "b").performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithTag(LibraryTags.Filter).assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithTag(LibraryTags.Play).assertIsFocused()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Hades")
+        rule.onNodeWithTag(LibraryTags.Play).performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(games[1], launched)
+
+        rule.onNodeWithTag(LibraryTags.Play).performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithTag(LibraryTags.Filter).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "b").assertIsFocused()
+    }
+
+    @Test
+    fun the_picture_setting_next_to_play_opens_the_settings() {
+        var opened = 0
+        rule.setContent {
+            LynkTheme { LibraryScreen(LibraryUi.Loaded(games), {}, {}, {}, pictureSetting = "1440p", onOpenQuality = { opened++ }) }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithTag(LibraryTags.Filter).performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithTag(LibraryTags.Play).performKeyInput { pressKey(Key.DirectionRight) }
+        rule.onNodeWithTag(LibraryTags.Picture).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        assertEquals(1, opened)
+    }
+
+    private fun showFiltered(list: List<GameDto>) {
+        rule.setContent {
+            var only by remember { mutableStateOf(false) }
+            LynkTheme { LibraryScreen(LibraryUi.Loaded(list), {}, {}, {}, controllerOnly = only, onControllerOnly = { only = it }) }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun press(key: Key) {
+        rule.onNode(isFocused()).performKeyInput { pressKey(key) }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun the_controller_filter_keeps_full_and_partial_support_and_can_be_turned_off() {
+        showFiltered(
+            listOf(GameDto("a", "TrackMania"), GameDto("b", "Hades", controllerSupport = "full"), GameDto("c", "Rocket League", controllerSupport = "partial")),
+        )
+
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+
+        rule.onNodeWithTag(LibraryTags.Filter).assertIsFocused().assertIsSelected()
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertDoesNotExist()
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "c").assertExists()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Hades")
+        rule.onNodeWithTag(LibraryTags.HeroController).assertTextEquals("Full controller support")
+        rule.onNodeWithText("Game library (2)").assertExists()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "b").assertIsFocused()
+
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertExists()
+    }
+
+    @Test
+    fun a_filter_that_leaves_nothing_says_so_and_offers_to_show_all() {
+        showFiltered(listOf(GameDto("a", "TrackMania")))
+
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+
+        rule.onNodeWithText("No game here is known to support a controller.").assertExists()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(LibraryTags.ShowAll).assertIsFocused()
+        press(Key.DirectionCenter)
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertExists()
+        rule.onNode(isFocused()).assertExists()
+    }
+
+    @Test
+    fun controller_support_is_read_from_the_pc_and_is_optional() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertEquals("partial", json.decodeFromString<GameDto>("""{"id":"a","title":"A","controllerSupport":"partial"}""").controllerSupport)
+        assertEquals(null, json.decodeFromString<GameDto>("""{"id":"a","title":"A"}""").controllerSupport)
     }
 }

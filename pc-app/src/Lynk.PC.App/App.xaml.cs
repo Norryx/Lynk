@@ -32,6 +32,7 @@ public partial class App : Application
     private IStreamPairing? _streamPairing;
     private readonly GameScanners.SteamGameFiles _steamFiles = new();
     private GameStopper? _stopper;
+    private SteamControllerSupport? _controllers;
     private readonly CancellationTokenSource _scanCts = new();
     private bool _checkAgainFailed;
     private SunshineInstaller? _installer;
@@ -175,7 +176,8 @@ public partial class App : Application
                     new DeviceAuthenticator(_devices!), _games!, _steamFiles, _steamFiles,
                     _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>(),
                         windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
-                    local => NetworkInfo.WakeTargetFor(local)),
+                    local => NetworkInfo.WakeTargetFor(local),
+                    _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>())),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));

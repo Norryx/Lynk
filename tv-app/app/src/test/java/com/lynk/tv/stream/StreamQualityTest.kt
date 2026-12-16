@@ -7,8 +7,8 @@ import org.junit.Test
 class StreamQualityTest {
     @Test
     fun aMeasurementPicksTheLargestPresetWithHeadroom() {
-        assertEquals(35, StreamQuality.recommend(LinkType.Ethernet, 88))
-        assertEquals(50, StreamQuality.recommend(LinkType.Ethernet, 400))
+        assertEquals(30, StreamQuality.recommend(LinkType.Ethernet, 88))
+        assertEquals(60, StreamQuality.recommend(LinkType.Ethernet, 400))
         assertEquals(10, StreamQuality.recommend(LinkType.Ethernet, 8))
         assertEquals(20, StreamQuality.recommend(LinkType.Wifi24, 200))
     }
@@ -26,9 +26,9 @@ class StreamQualityTest {
         assertEquals(VideoCodec.Hevc, QualitySettings().codec)
         assertEquals(VideoResolution.FullHd, QualitySettings().resolution)
         assertEquals(VideoFps.Fps60, QualitySettings().fps)
-        assertEquals(listOf(30, 59, 60), VideoFps.entries.map { it.value })
+        assertEquals(listOf(30, 60), VideoFps.entries.map { it.value })
         assertEquals(listOf("neverh265", "forceh265", "forceav1"), VideoCodec.entries.map { it.moonlightValue })
-        assertEquals(listOf("1920x1080", "2560x1440"), VideoResolution.entries.map { it.moonlightValue })
+        assertEquals(listOf("1920x1080", "2560x1440", "3840x2160"), VideoResolution.entries.map { it.moonlightValue })
     }
 
     @Test
@@ -41,7 +41,7 @@ class StreamQualityTest {
     fun aChoiceWinsAndAMeasurementFromAnotherLinkIsIgnored() {
         assertEquals(50, StreamQuality.bitrateMbps(QualitySettings(chosenMbps = 50), LinkType.Wifi24))
         val cable = QualitySettings(measuredMbps = 400, measuredOn = LinkType.Ethernet)
-        assertEquals(50, StreamQuality.bitrateMbps(cable, LinkType.Ethernet))
+        assertEquals(60, StreamQuality.bitrateMbps(cable, LinkType.Ethernet))
         assertEquals(10, StreamQuality.bitrateMbps(cable, LinkType.Wifi24))
     }
 }

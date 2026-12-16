@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -42,7 +44,17 @@ fun RequestFocusWhenChanged(key: Any?, requester: FocusRequester) {
 
 /** Focusable action. Focus is a full border plus scale so it never depends on color alone. */
 @Composable
-fun LynkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, supporting: String? = null) {
+fun LynkButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    /** Smaller, for narrow panels. */
+    compact: Boolean = false,
+    /** Null for an action; for one choice of several, whether it is the current one (filled, not only recoloured). */
+    selected: Boolean? = null,
+) {
+    val filled = selected == true
     val shape = RoundedCornerShape(12.dp)
     // Drawn from the real focus state: a button focused programmatically right after a screen swap
     // was seen to be focused (accessibility confirmed) without the Surface painting its own ring.
@@ -50,15 +62,17 @@ fun LynkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     Surface(
         onClick = onClick,
         modifier = modifier
+            .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .then(if (focused) Modifier.border(BorderStroke(4.dp, LynkColors.FocusRing), shape) else Modifier),
+            // White on a filled button: an accent ring would vanish into the fill.
+            .then(if (focused) Modifier.border(BorderStroke(4.dp, if (filled) LynkColors.TextPrimary else LynkColors.FocusRing), shape) else Modifier),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = LynkColors.Card,
-            focusedContainerColor = LynkColors.CardFocused,
-            pressedContainerColor = LynkColors.CardFocused,
-            contentColor = LynkColors.TextPrimary,
-            focusedContentColor = LynkColors.TextPrimary,
+            containerColor = if (filled) LynkColors.FocusRing else LynkColors.Card,
+            focusedContainerColor = if (filled) LynkColors.FocusRing else LynkColors.CardFocused,
+            pressedContainerColor = if (filled) LynkColors.FocusRing else LynkColors.CardFocused,
+            contentColor = if (filled) LynkColors.Background else LynkColors.TextPrimary,
+            focusedContentColor = if (filled) LynkColors.Background else LynkColors.TextPrimary,
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(BorderStroke(2.dp, LynkColors.CardBorder), shape = shape),
@@ -68,8 +82,11 @@ fun LynkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
         // No scaling: the ring is drawn outside the Surface and would not follow a scaled body.
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
-        Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Column(
+            Modifier.padding(horizontal = if (compact) 14.dp else 28.dp, vertical = if (compact) 9.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(text, fontSize = if (compact) 16.sp else 22.sp, fontWeight = FontWeight.SemiBold)
             if (supporting != null) Text(supporting, fontSize = 16.sp, color = LynkColors.TextSecondary)
         }
     }

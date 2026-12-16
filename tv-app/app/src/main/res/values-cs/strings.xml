@@ -109,12 +109,10 @@
     <string name="quality_measured">Naměřeno: %1$d Mbps z počítače.</string>
     <string name="quality_auto">Automaticky</string>
     <string name="quality_recommended">Doporučeno: %1$d Mbps</string>
-    <string name="quality_selected">%1$s (vybráno)</string>
     <string name="quality_resolution">Rozlišení</string>
     <string name="quality_fps">Snímková frekvence</string>
     <string name="quality_codec">Formát videa</string>
     <string name="quality_check_again">Zkontrolovat znovu</string>
-    <string name="quality_back">Zpět</string>
     <string name="quality_log_off">[  ] Zaznamenávat průběh připojení</string>
     <string name="quality_log_on">[x] Zaznamenávat průběh připojení</string>
     <string name="wake_asleep_title">%1$s neodpovídá</string>
@@ -131,4 +129,15 @@
     <string name="wake_unknown_body">Lynk se ještě nenaučil tento počítač probouzet. Jednou ho zapněte se spuštěným Lynk a nechte tuto aplikaci pár sekund otevřenou.</string>
     <string name="language_button">Jazyk: %1$s</string>
     <string name="language_system">podle televize</string>
+    <string name="library_play">Hrát na TV</string>
+    <string name="library_count">Knihovna her (%1$d)</string>
+    <string name="quality_bitrate">Datový tok</string>
+    <string name="quality_network">Síť</string>
+    <string name="quality_done">Hotovo</string>
+    <string name="quality_manual">Ručně</string>
+    <string name="library_controller_only">Jen hry s ovladačem</string>
+    <string name="library_controller_full">Plná podpora ovladače</string>
+    <string name="library_controller_partial">Částečná podpora ovladače</string>
+    <string name="library_no_controller_games">U žádné z her není známá podpora ovladače.</string>
+    <string name="library_show_all">Zobrazit všechny hry</string>
 </resources>

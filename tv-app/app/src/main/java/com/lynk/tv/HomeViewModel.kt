@@ -60,7 +60,6 @@ sealed interface Screen {
     data class Pairing(val target: HostTarget) : Screen
     data object Paired : Screen
     data object Library : Screen
-    data object Quality : Screen
     data object Wake : Screen
 }
 
@@ -133,7 +132,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _quality = MutableStateFlow(QualityUi())
     val quality: StateFlow<QualityUi> = _quality.asStateFlow()
+    private val _qualityOpen = MutableStateFlow(false)
+    /** The picture settings panel lies over whatever screen it was opened from. */
+    val qualityOpen: StateFlow<Boolean> = _qualityOpen.asStateFlow()
     private var checkJob: Job? = null
+
+    private val _controllerOnly = MutableStateFlow(false)
+    /** The library filter; remembered across starts of games and of the app. */
+    val controllerOnly: StateFlow<Boolean> = _controllerOnly.asStateFlow()
+
+    fun setControllerOnly(enabled: Boolean) {
+        _controllerOnly.value = enabled
+        viewModelScope.launch { container.settings.setControllerOnly(enabled) }
+    }
 
     private val _wake = MutableStateFlow<WakeState>(WakeState.Asleep)
     val wake: StateFlow<WakeState> = _wake.asStateFlow()
@@ -150,6 +161,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var cachedApi: Pair<PairedHost, HostApi>? = null
 
     init {
+        viewModelScope.launch { _controllerOnly.value = container.settings.controllerOnly.first() }
+        // The library shows the picture setting, and it is reached in several ways (also straight from waking the PC).
+        viewModelScope.launch {
+            container.settings.quality.collect { stored ->
+                _quality.update { it.copy(resolution = stored.resolution, fps = stored.fps) }
+            }
+        }
         viewModelScope.launch {
             _paired.value = container.pairedHost.load()?.first
             pollForever()
@@ -176,8 +194,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun openQuality() {
         _notice.value = null
-        _screen.value = Screen.Quality
+        _qualityOpen.value = true
         checkNetwork()
+    }
+
+    fun closeQuality() {
+        checkJob?.cancel()
+        _qualityOpen.value = false
     }
 
     fun chooseCodec(codec: VideoCodec) {
@@ -268,11 +291,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 is LaunchUi.Streaming -> Unit
                 else -> backToLibrary()
             }
-            Screen.Discover, Screen.Paired, Screen.Quality, Screen.Wake -> goHome()
+            Screen.Discover, Screen.Paired, Screen.Wake -> goHome()
         }
     }
 
     private fun goHome() {
+        _qualityOpen.value = false
         checkJob?.cancel()
         wakeJob?.cancel()
         launchJob?.cancel()
@@ -503,6 +527,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.streams.forgetStreaming()
         _paired.value = null
         cachedApi = null
+        closeQuality()
         launchJob?.cancel()
         libraryJob?.cancel()
         _launch.value = LaunchUi.Idle

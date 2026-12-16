@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.4.6
+  version: 0.4.7
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -134,6 +134,7 @@ components:
         updateProgress: { type: [integer, "null"], minimum: 0, maximum: 99, description: Percent of the update done, null when unknown. Added in 0.4.1. }
         lastPlayedAt: { type: [string, "null"], format: date-time }
         running: { type: [boolean, "null"], description: "Only on `GET /games/{gameId}`: whether the game's programs are running on the PC now. Null when the PC cannot tell, and in the list. Added in 0.4.6." }
+        controllerSupport: { type: [string, "null"], enum: [full, partial, null], description: "Controller support as the game's launcher states it (Steam). Null when the PC cannot tell, which includes games without any. Added in 0.4.7; absent means null." }
         closing: { type: boolean, description: "Only meaningful on `GET /games/{gameId}`: the programs run but none has a window, because the game is closing or still starting. Poll until it is false before trusting `running`. Added in 0.4.6." }
     LaunchStatus:
       type: object

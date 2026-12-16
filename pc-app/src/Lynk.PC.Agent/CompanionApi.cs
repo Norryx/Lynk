@@ -43,7 +43,8 @@ public sealed record CompanionApiOptions(
     IStreamPairing StreamPairing,
     IPAddress ListenAddress,
     int Port = ApiDefaults.Port,
-    Func<IPAddress?, WakeTarget?>? Wake = null);
+    Func<IPAddress?, WakeTarget?>? Wake = null,
+    IGameControllerSupport? Controllers = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -162,6 +163,7 @@ public static class CompanionApi
             updateProgress = update?.Percent,
             running,
             closing,
+            controllerSupport = o.Controllers?.Of(g),
         };
 
         authed.MapGet("/games", () => Results.Json(new

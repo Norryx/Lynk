@@ -1,6 +1,15 @@
 package com.lynk.tv.ui.library
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,15 +69,23 @@ object LibraryTags {
     const val QuitRunning = "stream_quit_running"
     const val UpdateProgress = "update_progress"
     const val Artwork = "game_artwork"
+    const val HeroTitle = "hero_title"
+    const val HeroStatus = "hero_status"
+    const val HeroArtwork = "hero_artwork"
+    const val Play = "hero_play"
+    const val Picture = "hero_picture_setting"
+    const val Filter = "library_controller_filter"
+    const val ShowAll = "library_show_all"
+    const val HeroController = "hero_controller"
 }
 
 @Composable
-private fun Page(title: String, content: @Composable () -> Unit) {
+private fun Page(title: String?, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 27.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.displaySmall, color = LynkColors.TextPrimary)
+        if (title != null) Text(title, style = MaterialTheme.typography.displaySmall, color = LynkColors.TextPrimary)
         content()
     }
 }
@@ -85,11 +102,18 @@ fun LibraryScreen(
     onBack: () -> Unit,
     /** Loads the preview picture of a game, or null when there is none. Suspends while it is fetched. */
     artwork: suspend (GameDto) -> ImageBitmap? = { null },
+    /** The current picture setting, shown next to Play; opens the settings panel. */
+    pictureSetting: String = "",
+    onOpenQuality: () -> Unit = {},
+    controllerOnly: Boolean = false,
+    onControllerOnly: (Boolean) -> Unit = {},
 ) {
     val first = remember { FocusRequester() }
     RequestFocusWhenChanged(state, first)
 
-    Page(stringResource(R.string.library_title)) {
+    // The hero is the heading of a filled library; the other states need one.
+    val filled = state is LibraryUi.Loaded && state.games.isNotEmpty()
+    Page(if (filled) null else stringResource(R.string.library_title)) {
         when (state) {
             LibraryUi.Loading -> Body(stringResource(R.string.library_loading))
 
@@ -102,20 +126,7 @@ fun LibraryScreen(
                         LynkButton(stringResource(R.string.back), onBack, Modifier.testTag(LibraryTags.Back))
                     }
                 } else {
-                    // Rows of tiles in a scrolling column: D-pad focus scrolls the focused tile into view.
-                    // Padding inside the scroll area leaves room for the scaled focus border, which is otherwise clipped.
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                        state.games.chunked(3).forEachIndexed { row, games ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                                games.forEachIndexed { col, game ->
-                                    GameTile(
-                                        game, { onLaunch(game) }, artwork,
-                                        Modifier.then(if (row == 0 && col == 0) Modifier.focusRequester(first) else Modifier),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Shelf(state.games, first, onLaunch, artwork, pictureSetting, onOpenQuality, controllerOnly, onControllerOnly)
                 }
 
             is LibraryUi.Problem -> {
@@ -140,13 +151,122 @@ fun LibraryScreen(
 
 enum class LibraryProblemKind { Unreachable, IdentityChanged, Failed }
 
+/** The filled library: the chosen game large on top, every game in one row below. */
+@Composable
+private fun ColumnScope.Shelf(
+    games: List<GameDto>,
+    first: FocusRequester,
+    onLaunch: (GameDto) -> Unit,
+    artwork: suspend (GameDto) -> ImageBitmap?,
+    pictureSetting: String,
+    onOpenQuality: () -> Unit,
+    controllerOnly: Boolean,
+    onControllerOnly: (Boolean) -> Unit,
+) {
+    val shown = if (controllerOnly) games.filter { it.controllerSupport != null } else games
+    // The last tile that had focus. It stays in the hero while focus is up there.
+    var chosenId by remember { mutableStateOf(games.first().id) }
+    val chosen = shown.firstOrNull { it.id == chosenId } ?: shown.firstOrNull()
+    val chosenTile = remember { FocusRequester() }
+    val filter = remember { FocusRequester() }
+    val play = remember { FocusRequester() }
+    val row = rememberLazyListState()
+    // The chosen tile has to be on screen, or "down" would have nowhere to go.
+    LaunchedEffect(controllerOnly) { row.scrollToItem(shown.indexOfFirst { it.id == chosen?.id }.coerceAtLeast(0)) }
+    val picture by produceState<ImageBitmap?>(null, chosen?.id, chosen?.artworkUrl) {
+        value = null
+        value = chosen?.let { artwork(it) }
+    }
+
+    if (chosen == null) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+            Text(stringResource(R.string.library_no_controller_games), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextPrimary)
+            LynkButton(stringResource(R.string.library_show_all), { onControllerOnly(false) }, Modifier.focusRequester(first).testTag(LibraryTags.ShowAll))
+        }
+    } else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                chosen.title, fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(LibraryTags.HeroTitle),
+            )
+            statusText(chosen)?.let { Text(it, fontSize = 18.sp, color = LynkColors.StatusProgress, modifier = Modifier.testTag(LibraryTags.HeroStatus)) }
+            chosen.controllerSupport?.let {
+                Text(
+                    stringResource(if (it == "full") R.string.library_controller_full else R.string.library_controller_partial),
+                    fontSize = 16.sp, color = LynkColors.TextSecondary, modifier = Modifier.testTag(LibraryTags.HeroController),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                LynkButton(
+                    stringResource(R.string.library_play), { onLaunch(chosen) },
+                    Modifier.focusRequester(play).focusProperties { down = filter }.testTag(LibraryTags.Play),
+                )
+                if (pictureSetting.isNotEmpty()) {
+                    LynkButton(pictureSetting, onOpenQuality, Modifier.focusProperties { down = filter }.testTag(LibraryTags.Picture), compact = true)
+                }
+            }
+        }
+        // Shown near its own size: the PC's preview pictures are small and would look soft any larger.
+        picture?.let {
+            Image(
+                it, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(width = 320.dp, height = 150.dp).clip(RoundedCornerShape(16.dp)).testTag(LibraryTags.HeroArtwork),
+            )
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.library_count, shown.size), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextSecondary)
+        LynkButton(
+            stringResource(R.string.library_controller_only), { onControllerOnly(!controllerOnly) },
+            Modifier.focusRequester(filter)
+                .focusProperties {
+                    if (chosen != null) {
+                        up = play
+                        down = chosenTile
+                    }
+                }
+                .testTag(LibraryTags.Filter),
+            compact = true, selected = controllerOnly,
+        )
+    }
+    LazyRow(
+        Modifier.fillMaxWidth(),
+        state = row,
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        // Room for the scaled focus border, which is otherwise clipped.
+        contentPadding = PaddingValues(8.dp),
+    ) {
+        itemsIndexed(shown, key = { _, game -> game.id }) { index, game ->
+            GameTile(
+                game, { onLaunch(game) }, artwork,
+                Modifier.onFocusChanged { if (it.isFocused) chosenId = game.id }
+                    .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                    .focusProperties { up = filter }
+                    .then(if (game.id == chosen?.id) Modifier.focusRequester(chosenTile) else Modifier),
+            )
+        }
+    }
+}
+
+/** What the user should know before starting the game, or null. */
+@Composable
+private fun statusText(game: GameDto): String? = when {
+    !game.launchable -> stringResource(R.string.library_not_found_on_pc)
+    game.updating ->
+        if (game.updateProgress != null) stringResource(R.string.library_updating_progress, game.updateProgress)
+        else stringResource(R.string.library_updating)
+    game.updatePending -> stringResource(R.string.library_update_available)
+    else -> null
+}
+
 @Composable
 private fun GameTile(game: GameDto, onClick: () -> Unit, artwork: suspend (GameDto) -> ImageBitmap?, modifier: Modifier = Modifier) {
     val picture by produceState<ImageBitmap?>(null, game.id, game.artworkUrl) { value = artwork(game) }
     val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
-        modifier = modifier.size(width = 240.dp, height = 200.dp).testTag(LibraryTags.TilePrefix + game.id),
+        modifier = modifier.size(width = 176.dp, height = 132.dp).testTag(LibraryTags.TilePrefix + game.id),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = LynkColors.Card,
@@ -160,34 +280,24 @@ private fun GameTile(game: GameDto, onClick: () -> Unit, artwork: suspend (GameD
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Artwork placeholder: initials on a flat tile until the PC can send artwork.
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Initials stand in while there is no picture.
             Box(
-                Modifier.size(width = 208.dp, height = 96.dp).background(LynkColors.CardBorder, RoundedCornerShape(10.dp)),
+                Modifier.size(width = 156.dp, height = 72.dp).background(LynkColors.CardBorder, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 val image = picture
                 if (image != null) {
                     Image(
                         image, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(width = 208.dp, height = 96.dp).clip(RoundedCornerShape(10.dp)).testTag(LibraryTags.Artwork),
+                        modifier = Modifier.size(width = 156.dp, height = 72.dp).clip(RoundedCornerShape(8.dp)).testTag(LibraryTags.Artwork),
                     )
                 } else {
-                    Text(initials(game.title), fontSize = 36.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary)
+                    Text(initials(game.title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary)
                 }
             }
-            Text(game.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!game.launchable) {
-                Text(stringResource(R.string.library_not_found_on_pc), fontSize = 14.sp, color = LynkColors.StatusProgress)
-            } else if (game.updating) {
-                Text(
-                    if (game.updateProgress != null) stringResource(R.string.library_updating_progress, game.updateProgress)
-                    else stringResource(R.string.library_updating),
-                    fontSize = 14.sp, color = LynkColors.StatusProgress,
-                )
-            } else if (game.updatePending) {
-                Text(stringResource(R.string.library_update_available), fontSize = 14.sp, color = LynkColors.StatusProgress)
-            }
+            Text(game.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            statusText(game)?.let { Text(it, fontSize = 12.sp, color = LynkColors.StatusProgress, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

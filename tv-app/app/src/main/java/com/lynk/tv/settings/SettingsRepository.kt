@@ -57,6 +57,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { prefs -> prefs[RECORD_STREAM] = enabled }
     }
 
+    /** Whether the library lists only games that support a controller. */
+    val controllerOnly: Flow<Boolean> = store.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences()) else throw e
+        }
+        .map { prefs -> prefs[CONTROLLER_ONLY] == true }
+
+    suspend fun setControllerOnly(enabled: Boolean) {
+        store.edit { prefs -> prefs[CONTROLLER_ONLY] = enabled }
+    }
+
     /** Null means automatic. */
     suspend fun chooseCodec(codec: VideoCodec) {
         store.edit { prefs -> prefs[VIDEO_CODEC] = codec.name }
@@ -95,6 +106,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private companion object {
         val DEVICE_ID = stringPreferencesKey("device_id")
         val RECORD_STREAM = booleanPreferencesKey("record_stream")
+        val CONTROLLER_ONLY = booleanPreferencesKey("library_controller_only")
         val QUALITY_CHOICE = intPreferencesKey("quality_mbps")
         val VIDEO_CODEC = stringPreferencesKey("video_codec")
         val VIDEO_FPS = stringPreferencesKey("video_fps")
