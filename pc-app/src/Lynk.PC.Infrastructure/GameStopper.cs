@@ -97,17 +97,29 @@ public sealed class GameStopper(
     TimeSpan? politeWait = null,
     TimeSpan? forcedWait = null,
     ILogger? logger = null,
-    GameScanners.EpicScanner? epic = null) : IGameStopper
+    GameScanners.EpicScanner? epic = null,
+    IWindowControl? windows = null) : IGameStopper
 {
+    public bool? IsRunning(GameEntry game)
+        => Programs(game) is { } ids ? ids.Count > 0 : null;
+
+    public bool IsClosing(GameEntry game)
+    {
+        if (windows is null || Programs(game) is not { Count: > 0 } ids) return false;
+        return !windows.List().Any(w => ids.Contains(w.ProcessId));
+    }
+
+    private List<int>? Programs(GameEntry game)
+    {
+        if (GamePrograms.Matcher(game, steam, epic) is not { } belongs) return null;
+        var own = Environment.ProcessId;
+        return processes.List().Where(p => p.Id != own && p.SessionId != 0 && p.Path is not null && belongs(p.Path))
+            .Select(p => p.Id).ToList();
+    }
+
     public async Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default)
     {
-        Func<string, bool>? belongs = BelongsTo(game);
-        if (belongs is null) return GameStopResult.Unsupported;
-
-        var own = Environment.ProcessId;
-        bool Targets(RunningProcess p) => p.Id != own && p.SessionId != 0 && p.Path is not null && belongs(p.Path);
-
-        var running = processes.List().Where(Targets).Select(p => p.Id).ToList();
+        if (Programs(game) is not { } running) return GameStopResult.Unsupported;
         if (running.Count == 0) return GameStopResult.NotRunning;
         logger?.LogInformation("Closing a game: {Count} program(s)", running.Count);
 
@@ -131,8 +143,12 @@ public sealed class GameStopper(
             await Task.Delay(100, ct).ConfigureAwait(false);
         }
     }
+}
 
-    private Func<string, bool>? BelongsTo(GameEntry game)
+/// <summary>Which running programs are a game, judged by where their image file lives.</summary>
+public static class GamePrograms
+{
+    public static Func<string, bool>? Matcher(GameEntry game, GameScanners.SteamGameFiles steam, GameScanners.EpicScanner? epic = null)
     {
         if (game.Source == "steam") return steam.InstallDirectory(game) is { } dir ? InFolder(dir) : null;
 

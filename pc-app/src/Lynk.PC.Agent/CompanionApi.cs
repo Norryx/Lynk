@@ -42,7 +42,8 @@ public sealed record CompanionApiOptions(
     LaunchService Launches,
     IStreamPairing StreamPairing,
     IPAddress ListenAddress,
-    int Port = ApiDefaults.Port);
+    int Port = ApiDefaults.Port,
+    Func<IPAddress?, WakeTarget?>? Wake = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -141,8 +142,14 @@ public static class CompanionApi
 
         authed.MapGet("/host/status", () => Results.Json(Status()));
 
+        // Only for a paired TV: /health and /host/status must not carry the hardware address.
+        authed.MapGet("/host/wake", (HttpContext ctx) =>
+            o.Wake?.Invoke(ctx.Connection.LocalIpAddress) is { } w
+                ? Results.Json(new { mac = w.Mac, broadcast = w.Broadcast })
+                : Error(404, "wake_unavailable", "The PC cannot tell which network adapter to wake."));
+
         // The TV sees ids, titles and flags only; never the path or link behind a game.
-        object GameBody(GameEntry g, GameUpdate? update) => new
+        object GameBody(GameEntry g, GameUpdate? update, bool? running = null, bool closing = false) => new
         {
             id = g.Id,
             title = g.Title,
@@ -153,6 +160,8 @@ public static class CompanionApi
             updatePending = update is { Pending: true },
             updatePaused = update is { Paused: true },
             updateProgress = update?.Percent,
+            running,
+            closing,
         };
 
         authed.MapGet("/games", () => Results.Json(new
@@ -163,7 +172,7 @@ public static class CompanionApi
         // One game with its update state read from the launcher's files right now (the list uses the last scan).
         authed.MapGet("/games/{gameId}", (string gameId) =>
             o.Games.Find(gameId) is { } g
-                ? Results.Json(GameBody(g, o.GameStatus.Read(g)))
+                ? Results.Json(GameBody(g, o.GameStatus.Read(g), o.GameStopper.IsRunning(g), o.GameStopper.IsClosing(g)))
                 : Error(404, "game_not_found", "That game is not on the PC any more."));
 
         // Closes the game's programs on the PC. The streaming host cannot: a launcher-started game is not its child.

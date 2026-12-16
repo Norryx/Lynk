@@ -36,6 +36,12 @@ class FakePc(
     @Volatile var updateSteps: List<String> = listOf("idle")
     private var statusPolls = 0
 
+    /** What one game's status says about it running, or null when the PC cannot tell. */
+    @Volatile var gameRunning: Boolean? = null
+
+    /** How many reads report the game as still closing (running, without a window). */
+    @Volatile var closingReads = 0
+
     /** Ids of the games the TV asked to close, and what the PC answers: "stopped", "not_running", or "fail". */
     val stopped = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile var stopAnswer: String = "stopped"
@@ -138,11 +144,12 @@ class FakePc(
                         val step = updateSteps[minOf(statusPolls++, updateSteps.size - 1)]
                         val kind = step.substringBefore(':')
                         val progress = step.substringAfter(':', "").toIntOrNull()
+                        val closing = closingReads-- > 0
                         reply(
                             ex, 200,
                             """{"id":"$id","title":"$title","launchable":true,"updating":${kind == "updating" || kind == "paused"},""" +
                                 """"updatePending":${kind == "pending"},"updatePaused":${kind == "paused"},""" +
-                                """"updateProgress":${progress ?: "null"},"artworkUrl":null}""",
+                                """"updateProgress":${progress ?: "null"},"artworkUrl":null,"running":${if (closing) true else gameRunning},"closing":$closing}""",
                         )
                     }
                 }

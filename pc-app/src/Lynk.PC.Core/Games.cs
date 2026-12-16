@@ -58,6 +58,12 @@ public enum GameStopResult
 public interface IGameStopper
 {
     Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the game's programs are running now. Null when Lynk cannot tell which programs are the game's.</summary>
+    bool? IsRunning(GameEntry game);
+
+    /// <summary>The game's programs run but none has a window: it is on its way out (some take long), or still starting.</summary>
+    bool IsClosing(GameEntry game);
 }
 
 public sealed record GameArtworkFile(byte[] Bytes, string ContentType);

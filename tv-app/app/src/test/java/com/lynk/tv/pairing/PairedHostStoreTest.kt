@@ -48,6 +48,20 @@ class PairedHostStoreTest {
     }
 
     @Test
+    fun wake_data_is_learned_later_and_a_new_pairing_drops_it() = runBlocking {
+        val s = store()
+        s.save(host, "secret")
+        assertNull(s.load()!!.first.wakeMac) // a pairing made before this feature still loads
+
+        s.updateWake("10:20:30:40:50:60", "192.168.1.255")
+        assertEquals("10:20:30:40:50:60", s.load()!!.first.wakeMac)
+        assertEquals("192.168.1.255", s.load()!!.first.wakeBroadcast)
+
+        s.save(host.copy(hostId = "host-2"), "secret")
+        assertNull(s.load()!!.first.wakeMac)
+    }
+
+    @Test
     fun unreadable_credential_counts_as_not_paired() = runBlocking {
         val box = XorBox()
         val s = store(box)

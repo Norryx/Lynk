@@ -14,6 +14,11 @@ import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.ArtworkDecoder
 import com.lynk.tv.library.LibraryResult
 import com.lynk.tv.library.QuitState
+import com.lynk.tv.host.HostState
+import com.lynk.tv.wake.WakeFlow
+import com.lynk.tv.wake.WakeOnLan
+import com.lynk.tv.wake.WakeState
+import java.util.concurrent.TimeUnit
 import com.lynk.tv.stream.LinkType
 import com.lynk.tv.stream.QualitySettings
 import com.lynk.tv.stream.StreamQuality
@@ -56,6 +61,7 @@ sealed interface Screen {
     data object Paired : Screen
     data object Library : Screen
     data object Quality : Screen
+    data object Wake : Screen
 }
 
 sealed interface LibraryUi {
@@ -128,6 +134,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _quality = MutableStateFlow(QualityUi())
     val quality: StateFlow<QualityUi> = _quality.asStateFlow()
     private var checkJob: Job? = null
+
+    private val _wake = MutableStateFlow<WakeState>(WakeState.Asleep)
+    val wake: StateFlow<WakeState> = _wake.asStateFlow()
+    private var wakeJob: Job? = null
+
+    /** The host id whose wake data was read since it last went quiet. */
+    private var wakeLearnedFor: String? = null
 
     private var lastLaunched: GameDto? = null
     private var launchJob: Job? = null
@@ -255,12 +268,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 is LaunchUi.Streaming -> Unit
                 else -> backToLibrary()
             }
-            Screen.Discover, Screen.Paired, Screen.Quality -> goHome()
+            Screen.Discover, Screen.Paired, Screen.Quality, Screen.Wake -> goHome()
         }
     }
 
     private fun goHome() {
         checkJob?.cancel()
+        wakeJob?.cancel()
         launchJob?.cancel()
         libraryJob?.cancel()
         _launch.value = LaunchUi.Idle
@@ -294,8 +308,46 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             openDiscover()
             return
         }
+        if (_host.value.state == HostState.Offline) {
+            showWake()
+            return
+        }
         _screen.value = Screen.Library
         loadLibrary()
+    }
+
+    // ---- waking the PC ----
+
+    private fun showWake() {
+        wakeJob?.cancel()
+        _wake.value = WakeState.Asleep
+        _screen.value = Screen.Wake
+    }
+
+    fun wakePc() {
+        val host = _paired.value ?: return
+        val mac = host.wakeMac ?: return
+        val broadcast = host.wakeBroadcast ?: return
+        wakeJob?.cancel()
+        wakeJob = viewModelScope.launch {
+            val probe = HostApi(
+                HostTls.client(PinTrustManager(host.fingerprint)).newBuilder()
+                    .connectTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).build(),
+                HostApi.baseUrl(host.address, host.port),
+            )
+            AppLog.i("wake", "Wake requested")
+            WakeFlow(send = { WakeOnLan.send(mac, broadcast) }, answers = { probe.health() is ApiResult.Ok })
+                .run().collect { state ->
+                    _wake.value = state
+                    if (state == WakeState.Awake) {
+                        AppLog.i("wake", "The PC answered")
+                        _screen.value = Screen.Library
+                        loadLibrary()
+                    } else if (state == WakeState.TimedOut) {
+                        AppLog.w("wake", "The PC did not answer")
+                    }
+                }
+        }
     }
 
     fun loadLibrary() {
@@ -306,7 +358,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             when (val r = library.load()) {
                 is LibraryResult.Loaded -> _library.value = LibraryUi.Loaded(r.games)
                 LibraryResult.Unauthorized -> onUnpaired()
-                LibraryResult.Unreachable -> _library.value = LibraryUi.Problem(LibraryProblemKind.Unreachable)
+                LibraryResult.Unreachable -> {
+                    _library.value = LibraryUi.Problem(LibraryProblemKind.Unreachable)
+                    if (_screen.value == Screen.Library && _launch.value == LaunchUi.Idle) showWake()
+                }
                 LibraryResult.IdentityChanged -> _library.value = LibraryUi.Problem(LibraryProblemKind.IdentityChanged)
                 LibraryResult.Failed -> _library.value = LibraryUi.Problem(LibraryProblemKind.Failed)
             }
@@ -418,8 +473,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val (host, credential) = container.pairedHost.load() ?: return@launch onUnpaired()
             _launch.value = LaunchUi.Starting(game.title)
             var quit = false
-            container.streams.quit(problem.title, host.address).collect { state -> if (state is LaunchUi.Idle) quit = true }
-            if (quit) quit = closeOnPc(host, credential, problem.title)
+            // The game in the way is the one to close, not the one just chosen.
+            val running = problem.runningTitle ?: problem.title
+            container.streams.quit(running, host.address).collect { state -> if (state is LaunchUi.Idle) quit = true }
+            if (quit) quit = closeOnPc(host, credential, running)
             if (quit) {
                 _launch.value = LaunchUi.Idle
                 launchGame(game)
@@ -568,7 +625,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 .also { cachedApi = host to it }
 
         when (val r = api.hostStatus(credential)) {
-            is ApiResult.Ok -> onHostEvent(HostEvent.Reported(r.value.state, r.value.activeSessionId))
+            is ApiResult.Ok -> {
+                onHostEvent(HostEvent.Reported(r.value.state, r.value.activeSessionId))
+                learnWake(host, api, credential)
+                // The PC came back by itself, for example it was woken with its own power button.
+                if (_screen.value == Screen.Wake && wakeJob?.isActive != true) {
+                    _screen.value = Screen.Library
+                    loadLibrary()
+                }
+            }
             is ApiResult.Http ->
                 if (r.status == 401) {
                     if (_screen.value != Screen.Home) _screen.value = Screen.Home
@@ -583,8 +648,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             }
             is ApiResult.Network -> {
                 onHostEvent(HostEvent.Unreachable)
+                wakeLearnedFor = null
                 relocate(host)
             }
+        }
+    }
+
+    /** Kept from every time the PC is on, so it can be woken later; a PC without the route (older Lynk) is skipped. */
+    private suspend fun learnWake(host: PairedHost, api: HostApi, credential: String) {
+        if (wakeLearnedFor == host.hostId) return
+        val wake = (api.wake(credential) as? ApiResult.Ok)?.value ?: return
+        wakeLearnedFor = host.hostId
+        if (wake.mac != host.wakeMac || wake.broadcast != host.wakeBroadcast) {
+            container.pairedHost.updateWake(wake.mac, wake.broadcast)
         }
     }
 

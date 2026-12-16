@@ -53,6 +53,42 @@ public sealed class GameStopperTests : IDisposable
     }
 
     [Fact]
+    public void A_game_counts_as_running_only_while_a_program_from_its_folder_does()
+    {
+        var p = new FakeProcesses();
+        var stopper = Stopper(p);
+        p.Running.Add(new RunningProcess(12, Path.Combine(_dir, "Steam", "steam.exe"), 1));
+        Assert.False(stopper.IsRunning(Steam()));
+
+        p.Running.Add(new RunningProcess(10, Game("a.exe"), 1));
+        Assert.True(stopper.IsRunning(Steam()));
+        Assert.Null(stopper.IsRunning(new GameEntry("e", "E", GameKind.Uri, "com.example://run")));
+    }
+
+    private sealed class Windows : IWindowControl
+    {
+        public List<AppWindow> Open { get; } = [];
+        public IReadOnlyList<AppWindow> List() => Open;
+        public bool Focus(nint handle) => true;
+        public string ForegroundClass() => "";
+    }
+
+    [Fact]
+    public void A_game_whose_window_is_gone_while_it_still_runs_is_closing()
+    {
+        var p = new FakeProcesses();
+        var windows = new Windows();
+        var stopper = new GameStopper(new GameScanners.SteamGameFiles(SteamRoot()), p, windows: windows);
+        Assert.False(stopper.IsClosing(Steam()));
+
+        p.Running.Add(new RunningProcess(10, Game("a.exe"), 1));
+        Assert.True(stopper.IsClosing(Steam()));
+
+        windows.Open.Add(new AppWindow(1, 10));
+        Assert.False(stopper.IsClosing(Steam()));
+    }
+
+    [Fact]
     public async Task A_game_that_ignores_the_close_request_is_ended()
     {
         var p = new FakeProcesses();

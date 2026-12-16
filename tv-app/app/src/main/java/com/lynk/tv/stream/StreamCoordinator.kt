@@ -4,9 +4,12 @@ import com.lynk.tv.library.LaunchProblem
 import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.QuitState
 import com.lynk.tv.logging.AppLog
+import com.lynk.tv.pairing.ApiResult
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.pairing.HostApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,8 +22,13 @@ class StreamCoordinator(
     private val engine: StreamEngine,
     private val certificates: StreamCertificateStore,
     private val log: (String, Map<String, Any?>) -> Unit = { message, fields -> AppLog.w("stream", message, fields) },
+    private val closingPollMs: Long = 1_000,
     private val setupFor: (HostApi) -> StreamSetup,
 ) {
+    private companion object {
+        const val CLOSING_READS = 45
+    }
+
     private val setupLock = Mutex()
 
     /** The stored host certificate, or a fresh pairing when there is none. Calls never overlap. */
@@ -52,7 +60,13 @@ class StreamCoordinator(
             }
 
             when (val r = engine.host(address, certificate)) {
-                is EngineHostResult.Ok -> return@flow emit(resolve(game, r.host, address, certificate))
+                is EngineHostResult.Ok -> {
+                    val resolved = resolve(game, r.host, address, certificate)
+                    if (resolved is LaunchUi.Streaming && r.host.runningAppId == resolved.target.app.id) {
+                        endIfGameIsGone(game, api, credential, address, certificate)
+                    }
+                    return@flow emit(resolved)
+                }
                 EngineHostResult.Unreachable -> return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.Unreachable))
                 EngineHostResult.Failed -> return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.Failed))
                 EngineHostResult.NotPaired -> {
@@ -65,11 +79,31 @@ class StreamCoordinator(
         }
     }
 
+    /**
+     * The streaming host still counts a game as running after it was closed on the PC, and resuming would show only the
+     * desktop. Ending that session first makes the stream start the game again. When the PC cannot tell, it resumes.
+     */
+    private suspend fun FlowCollector<LaunchUi>.endIfGameIsGone(game: GameDto, api: HostApi, credential: String, address: String, certificate: ByteArray) {
+        var answer = api.game(credential, game.id)
+        // A game can take long to end after its window is gone (Rocket League: about 20 seconds). It is not killed: it may
+        // still be saving.
+        var reads = 0
+        while (answer is ApiResult.Ok && answer.value.closing && reads++ < CLOSING_READS) {
+            if (reads == 1) emit(LaunchUi.Starting(game.title, waitingForExit = true))
+            delay(closingPollMs)
+            answer = api.game(credential, game.id)
+        }
+        if (answer !is ApiResult.Ok || answer.value.running != false) return
+        val quit = engine.quit(address, certificate)
+        if (quit != EngineQuitResult.Quit) log("Ending the old session failed", mapOf("result" to quit.toString()))
+    }
+
     private fun resolve(game: GameDto, host: StreamHost, address: String, certificate: ByteArray): LaunchUi {
         val app = host.apps.firstOrNull { it.title.equals(game.title, ignoreCase = true) }
             ?: return LaunchUi.Problem(game.title, LaunchProblem.GameNotShared)
         if (host.runningAppId != 0 && host.runningAppId != app.id) {
-            return LaunchUi.Problem(game.title, LaunchProblem.OtherGameRunning)
+            val running = host.apps.firstOrNull { it.id == host.runningAppId }?.title
+            return LaunchUi.Problem(game.title, LaunchProblem.OtherGameRunning, running)
         }
         return LaunchUi.Streaming(game.title, StreamTarget(address, host.httpsPort, app, host.uuid, host.name, certificate))
     }

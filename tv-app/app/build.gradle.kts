@@ -29,7 +29,7 @@ android {
 
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         // Semver of host-api.openapi.yaml this build was written against.
-        buildConfigField("String", "API_VERSION", "\"0.4.4\"")
+        buildConfigField("String", "API_VERSION", "\"0.4.5\"")
     }
 
     buildFeatures {

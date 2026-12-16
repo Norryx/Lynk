@@ -228,7 +228,10 @@ fun LaunchScreen(
     when (state) {
         LaunchUi.Idle, LaunchUi.Unauthorized -> Unit
         is LaunchUi.Starting -> Page(stringResource(R.string.launch_starting, state.title)) {
-            Body(stringResource(R.string.launch_starting_hint))
+            Body(
+                if (state.waitingForExit) stringResource(R.string.launch_waiting_exit, state.title)
+                else stringResource(R.string.launch_starting_hint),
+            )
             LynkButton(stringResource(R.string.cancel), onCancel, Modifier.focusRequester(primary).testTag(LibraryTags.Back))
         }
         // The stream screen is on top; this page only shows if it closes before the state moves on.
@@ -290,7 +293,8 @@ fun LaunchScreen(
                     LaunchProblem.StreamingNotReady -> stringResource(R.string.launch_streaming_not_ready)
                     LaunchProblem.SetupFailed -> stringResource(R.string.launch_setup_failed)
                     LaunchProblem.GameNotShared -> stringResource(R.string.launch_not_shared, state.title)
-                    LaunchProblem.OtherGameRunning -> stringResource(R.string.launch_other_running)
+                    LaunchProblem.OtherGameRunning -> state.runningTitle?.let { stringResource(R.string.launch_other_running_named, it) }
+                        ?: stringResource(R.string.launch_other_running)
                 },
                 Modifier.width(900.dp), LynkColors.StatusError,
             )

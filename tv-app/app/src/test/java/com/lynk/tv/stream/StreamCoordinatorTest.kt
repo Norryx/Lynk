@@ -21,7 +21,7 @@ class StreamCoordinatorTest {
     private val engine = FakeEngine()
     private val certs = MemoryCertificates()
     private val api = HostApi(HostTls.client(PinTrustManager(pc.fingerprint)), HostApi.baseUrl("127.0.0.1", pc.port))
-    private val coordinator = StreamCoordinator(engine, certs, log = { _, _ -> }) { StreamSetup(it, engine, pin = { "1234" }, timeoutMs = 10_000) }
+    private val coordinator = StreamCoordinator(engine, certs, log = { _, _ -> }, closingPollMs = 1) { StreamSetup(it, engine, pin = { "1234" }, timeoutMs = 10_000) }
     private val doom = GameDto("g1", "Doom Eternal")
     private val desktopAndDoom = hostWith(StreamApp(3, "Desktop", false), StreamApp(7, "Doom Eternal", true))
 
@@ -90,7 +90,7 @@ class StreamCoordinatorTest {
     fun another_running_game_is_reported_but_the_same_game_resumes() = runBlocking {
         certs.stored = byteArrayOf(5)
         engine.hostResults = mutableListOf(EngineHostResult.Ok(hostWith(StreamApp(3, "Desktop", false), StreamApp(7, "Doom Eternal", true), running = 3)))
-        assertEquals(LaunchUi.Problem("Doom Eternal", LaunchProblem.OtherGameRunning), launch().last())
+        assertEquals(LaunchUi.Problem("Doom Eternal", LaunchProblem.OtherGameRunning, "Desktop"), launch().last())
 
         engine.hostResults = mutableListOf(EngineHostResult.Ok(hostWith(StreamApp(7, "Doom Eternal", true), running = 7)))
         assertTrue(launch().last() is LaunchUi.Streaming)
@@ -165,5 +165,57 @@ class StreamCoordinatorTest {
 
         assertNull(certs.stored)
         assertEquals(listOf("reset"), engine.calls)
+    }
+
+    private suspend fun resumeWhenPcSays(running: Boolean?) {
+        certs.stored = byteArrayOf(5)
+        pc.games = mutableListOf(Triple("g1", "Doom Eternal", true))
+        pc.gameRunning = running
+        engine.hostResults = mutableListOf(EngineHostResult.Ok(hostWith(StreamApp(7, "Doom Eternal", true), running = 7)))
+        states = launch()
+        assertTrue(states.last() is LaunchUi.Streaming)
+    }
+
+    private var states = emptyList<LaunchUi>()
+
+    @Test
+    fun a_session_whose_game_was_closed_on_the_pc_is_ended_before_streaming() = runBlocking {
+        resumeWhenPcSays(false)
+
+        assertEquals(1, engine.calls.count { it == "quit" })
+    }
+
+    @Test
+    fun a_game_that_is_still_closing_is_waited_for() = runBlocking {
+        pc.closingReads = 3
+        resumeWhenPcSays(false)
+
+        assertEquals(4, pc.requests.count { it == "GET /api/v1/games/g1" })
+        assertEquals(1, engine.calls.count { it == "quit" })
+        assertEquals(1, states.count { it == LaunchUi.Starting("Doom Eternal", waitingForExit = true) })
+    }
+
+    @Test
+    fun the_game_in_the_way_is_named_so_that_it_is_the_one_closed() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        engine.hostResults = mutableListOf(
+            EngineHostResult.Ok(hostWith(StreamApp(7, "Doom Eternal", true), StreamApp(9, "Rocket League", false), running = 9)),
+        )
+
+        assertEquals(LaunchUi.Problem("Doom Eternal", LaunchProblem.OtherGameRunning, "Rocket League"), launch().last())
+    }
+
+    @Test
+    fun a_game_that_still_runs_is_resumed() = runBlocking {
+        resumeWhenPcSays(true)
+
+        assertTrue("quit" !in engine.calls)
+    }
+
+    @Test
+    fun a_game_the_pc_cannot_judge_is_resumed() = runBlocking {
+        resumeWhenPcSays(null)
+
+        assertTrue("quit" !in engine.calls)
     }
 }

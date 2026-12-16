@@ -14,6 +14,9 @@ data class PairedHost(
     val address: String,
     val port: Int,
     val fingerprint: String,
+    /** Learned from the PC while it was on; null until then. Without it the PC cannot be woken. */
+    val wakeMac: String? = null,
+    val wakeBroadcast: String? = null,
 )
 
 /**
@@ -31,6 +34,15 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
             p[PORT] = host.port
             p[FINGERPRINT] = host.fingerprint
             p[CREDENTIAL] = sealed
+            val mac = host.wakeMac
+            val broadcast = host.wakeBroadcast
+            if (mac == null || broadcast == null) {
+                p.remove(WAKE_MAC)
+                p.remove(WAKE_BROADCAST)
+            } else {
+                p[WAKE_MAC] = mac
+                p[WAKE_BROADCAST] = broadcast
+            }
         }
     }
 
@@ -45,6 +57,8 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
             address = p[ADDRESS] ?: return null,
             port = p[PORT] ?: return null,
             fingerprint = p[FINGERPRINT] ?: return null,
+            wakeMac = p[WAKE_MAC],
+            wakeBroadcast = p[WAKE_BROADCAST],
         )
         return host to credential
     }
@@ -72,6 +86,13 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
         }
     }
 
+    suspend fun updateWake(mac: String, broadcast: String) {
+        store.edit { p ->
+            p[WAKE_MAC] = mac
+            p[WAKE_BROADCAST] = broadcast
+        }
+    }
+
     /** Forgets everything: the Lynk pairing and the streaming certificate. */
     suspend fun clear() {
         store.edit { it.clear() }
@@ -85,6 +106,8 @@ class PairedHostStore(private val store: DataStore<Preferences>, private val box
         val FINGERPRINT = stringPreferencesKey("host_fingerprint")
         val CREDENTIAL = stringPreferencesKey("host_credential")
         val STREAM_CERT = stringPreferencesKey("stream_certificate")
+        val WAKE_MAC = stringPreferencesKey("wake_mac")
+        val WAKE_BROADCAST = stringPreferencesKey("wake_broadcast")
     }
 }
 

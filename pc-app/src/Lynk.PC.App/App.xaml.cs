@@ -143,6 +143,10 @@ public partial class App : Application
             _ = _viewModel.RunChecksCommand.ExecuteAsync(null);
             _ = SyncStreamingAppsAsync();
             _ = ScanGamesLoopAsync();
+            var connections = new StreamConnections(() => SunshineDetector.Detect().InstallDirectory);
+            var focuser = new GameFocuser(_steamFiles, new WindowsProcessControl(), new WindowsWindowControl(),
+                logger: _loggerFactory.CreateLogger<GameFocuser>(), tvConnected: connections.Any);
+            _ = Task.Run(() => focuser.RunAsync(() => _games.VisibleGames, _scanCts.Token));
 
             await StartAgentAsync();
         }
@@ -166,7 +170,9 @@ public partial class App : Application
         {
             _agent = CompanionApi.Build(new CompanionApiOptions(_lifecycle, _settings, _version, _certificate!, _pairing!,
                     new DeviceAuthenticator(_devices!), _games!, _steamFiles, _steamFiles,
-                    _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port),
+                    _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>(),
+                        windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
+                    local => NetworkInfo.WakeTargetFor(local)),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));

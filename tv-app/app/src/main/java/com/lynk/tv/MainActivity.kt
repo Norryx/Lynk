@@ -22,6 +22,7 @@ import com.lynk.tv.ui.pairing.PairedScreen
 import com.lynk.tv.ui.pairing.PairingScreen
 import com.lynk.tv.ui.quality.QualityScreen
 import com.lynk.tv.ui.theme.LynkTheme
+import com.lynk.tv.ui.wake.WakeScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -123,6 +124,10 @@ class MainActivity : ComponentActivity() {
                                 onQuitRunning = viewModel::quitRunningAndRetry,
                             )
                         }
+                    Screen.Wake -> paired?.let {
+                        val wake by viewModel.wake.collectAsStateWithLifecycle()
+                        WakeScreen(it.name, it.wakeMac != null, wake, onWake = viewModel::wakePc, onBack = viewModel::back)
+                    }
                     Screen.Paired -> paired?.let {
                         PairedScreen(it, stateLabel(host.state), onForget = viewModel::forget, onBack = viewModel::back)
                     }

@@ -63,6 +63,9 @@ internal sealed class FakeStopper : IGameStopper
 {
     public GameStopResult Result { get; set; } = GameStopResult.Stopped;
     public List<string> Stopped { get; } = [];
+    public bool? Running { get; set; }
+    public bool? IsRunning(GameEntry game) => Running;
+    public bool IsClosing(GameEntry game) => false;
     public Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default)
     {
         Stopped.Add(game.Id);

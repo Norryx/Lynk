@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.4.4
+  version: 0.4.6
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -133,6 +133,8 @@ components:
         updatePending: { type: boolean, description: "An update exists but has not started; the launcher starts it when the game is started. Added in 0.4.2; absent means false." }
         updateProgress: { type: [integer, "null"], minimum: 0, maximum: 99, description: Percent of the update done, null when unknown. Added in 0.4.1. }
         lastPlayedAt: { type: [string, "null"], format: date-time }
+        running: { type: [boolean, "null"], description: "Only on `GET /games/{gameId}`: whether the game's programs are running on the PC now. Null when the PC cannot tell, and in the list. Added in 0.4.6." }
+        closing: { type: boolean, description: "Only meaningful on `GET /games/{gameId}`: the programs run but none has a window, because the game is closing or still starting. Poll until it is false before trusting `running`. Added in 0.4.6." }
     LaunchStatus:
       type: object
       required: [launchId, gameId, state, errorCode]
@@ -191,6 +193,12 @@ components:
         status: { type: string, enum: [approved] }
         credential: { type: string, pattern: "^[0-9a-f]{64}$", description: One-time 256-bit device credential }
         hostId: { type: string }
+    WakeTarget:
+      type: object
+      required: [mac, broadcast]
+      properties:
+        mac: { type: string, pattern: "^([0-9A-F]{2}:){5}[0-9A-F]{2}$", description: Hardware address of the adapter the TV reached }
+        broadcast: { type: string, description: IPv4 broadcast address of that adapter's subnet }
     ApiError:
       type: object
       required: [code, message]
@@ -326,6 +334,24 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/HostStatus" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /host/wake:
+    get:
+      summary: What the TV needs to wake this PC (authenticated). Added in 0.4.5.
+      description: >
+        The TV stores the answer and later sends a magic packet on the local network. Waking is not
+        authentication; every call after it still needs the device credential.
+      responses:
+        "200":
+          description: Wake data of the adapter the request arrived on
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WakeTarget" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "`wake_unavailable`: no hardware adapter owns the address the request arrived on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /games:
     get:
       summary: List the games configured on the PC

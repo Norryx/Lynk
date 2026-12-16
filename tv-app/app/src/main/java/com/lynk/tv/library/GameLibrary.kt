@@ -55,7 +55,8 @@ enum class QuitState {
 
 sealed interface LaunchUi {
     data object Idle : LaunchUi
-    data class Starting(val title: String) : LaunchUi
+    /** [waitingForExit]: the PC is still busy with the game's last run, which has to end first. */
+    data class Starting(val title: String, val waitingForExit: Boolean = false) : LaunchUi
     data class Running(val title: String) : LaunchUi
 
     /** The stream screen is up (or about to be). The shell shows nothing of its own meanwhile. */
@@ -63,7 +64,8 @@ sealed interface LaunchUi {
 
     /** The stream is over. Whether the game keeps running on the PC is the user's choice. */
     data class Ended(val title: String, val quit: QuitState) : LaunchUi
-    data class Problem(val title: String, val problem: LaunchProblem) : LaunchUi
+    /** [runningTitle] is the game in the way, for [LaunchProblem.OtherGameRunning]. */
+    data class Problem(val title: String, val problem: LaunchProblem, val runningTitle: String? = null) : LaunchUi
 
     /**
      * The game's files are being updated by its launcher; the stream starts when that is done. [progress] is null while unknown,

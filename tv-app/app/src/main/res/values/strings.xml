@@ -79,6 +79,8 @@
     <string name="launch_streaming_not_ready">Streaming is not set up on your PC yet. Open Lynk on the PC and finish the setup there.</string>
     <string name="launch_setup_failed">The TV could not finish its one-time setup with your PC. Check that Lynk is open on the PC, then try again.</string>
     <string name="launch_not_shared">%1$s is not ready to play on your PC yet. Open Lynk on the PC and try again in a moment.</string>
+    <string name="launch_waiting_exit">%1$s is still closing or loading on your PC. This can take up to a minute.</string>
+    <string name="launch_other_running_named">%1$s is still running on your PC.</string>
     <string name="launch_other_running">Another game is still running on your PC.</string>
     <string name="launch_quit_running">Close it and start %1$s</string>
     <string name="launch_updating_title">Updating %1$s</string>
@@ -125,4 +127,16 @@
     <string name="quality_back">Back</string>
     <string name="quality_log_off">[  ] Record connection log</string>
     <string name="quality_log_on">[x] Record connection log</string>
+    <string name="wake_asleep_title">%1$s is not answering</string>
+    <string name="wake_asleep_body">It may be asleep. Lynk can send a wake signal over your home network. If the PC is switched off or unplugged, this may not work.</string>
+    <string name="wake_button">Wake PC</string>
+    <string name="wake_again">Try again</string>
+    <string name="wake_cancel">Cancel</string>
+    <string name="wake_back">Back</string>
+    <string name="wake_waking_title">Waking %1$s</string>
+    <string name="wake_waking_body">Waiting for the PC to answer: %1$d s</string>
+    <string name="wake_timeout_title">%1$s did not wake</string>
+    <string name="wake_timeout_body">Check that the PC is plugged into the network by cable, that waking by network is allowed in its BIOS and network adapter, and that Lynk starts with Windows.</string>
+    <string name="wake_send_failed">The wake signal could not be sent. Check the TV\'s network connection.</string>
+    <string name="wake_unknown_body">Lynk has not learned how to wake this PC yet. Turn it on once with Lynk running and keep this app open for a few seconds.</string>
 </resources>

@@ -29,6 +29,9 @@ data class HostStatusDto(
 )
 
 @Serializable
+data class WakeDto(val mac: String, val broadcast: String)
+
+@Serializable
 data class GameDto(
     val id: String,
     val title: String,
@@ -41,6 +44,10 @@ data class GameDto(
     val updateProgress: Int? = null,
     /** Present when the PC has a preview picture; the picture itself is fetched by game id. */
     val artworkUrl: String? = null,
+    /** Whether the game's programs run on the PC now; sent for one game only, null when the PC cannot tell (contract 0.4.6). */
+    val running: Boolean? = null,
+    /** Its programs run without a window: closing, or still starting (contract 0.4.6). */
+    val closing: Boolean = false,
 )
 
 @Serializable
@@ -96,6 +103,10 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
 
     suspend fun hostStatus(credential: String): ApiResult<HostStatusDto> =
         get(listOf("host", "status"), credential) { json.decodeFromString<HostStatusDto>(it) }
+
+    /** What to send to wake this PC later (contract 0.4.5). */
+    suspend fun wake(credential: String): ApiResult<WakeDto> =
+        get(listOf("host", "wake"), credential) { json.decodeFromString<WakeDto>(it) }
 
     suspend fun games(credential: String): ApiResult<List<GameDto>> =
         get(listOf("games"), credential) { json.decodeFromString<GamesDto>(it).items }
