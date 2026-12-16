@@ -181,7 +181,8 @@ public partial class App : Application
         foreach (var request in _viewModel.Pending) arrived |= _seenRequests.Add(request.ChallengeId);
         if (!arrived) return;
         _viewModel.SelectedPage = 0;
-        if (_lifecycle.Current.State != HostState.Streaming) ShowWindow();
+        // The lifecycle never enters "streaming", so the host's log is what tells.
+        if (!new StreamConnections(() => SunshineDetector.Detect().InstallDirectory).Active()) ShowWindow();
     }
 
     private System.Windows.Media.ImageSource? LoadThumbnail(GameEntry game)
