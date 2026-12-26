@@ -88,6 +88,7 @@ data class QualityUi(
     val maxHeight: Int? = null,
     /** The highest refresh rate of the TV's screen, null when unknown. */
     val screenHz: Int? = null,
+    val statsOverlay: Boolean = false,
 ) {
     /** What a stream that starts now would use. */
     val usedResolution: VideoResolution get() = resolution.within(maxHeight)
@@ -262,6 +263,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     suspend fun recordStream(): Boolean = container.settings.recordStream.first()
 
+    fun setStatsOverlay(enabled: Boolean) {
+        viewModelScope.launch {
+            container.settings.setStatsOverlay(enabled)
+            _quality.update { it.copy(statsOverlay = enabled) }
+        }
+    }
+
+    suspend fun statsOverlay(): Boolean = container.settings.statsOverlay.first()
+
     /** Times a download from the PC and remembers the result for this kind of connection. */
     fun checkNetwork() {
         checkJob?.cancel()
@@ -278,6 +288,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     stored.fps,
                     _quality.value.maxHeight,
                     _quality.value.screenHz,
+                    container.settings.statsOverlay.first(),
                 )
             }
             show(NetworkCheck.Running)

@@ -57,6 +57,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { prefs -> prefs[RECORD_STREAM] = enabled }
     }
 
+    /** Whether the stream screen shows Moonlight's live statistics (frame rate, delay, dropped frames). */
+    val statsOverlay: Flow<Boolean> = store.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences()) else throw e
+        }
+        .map { prefs -> prefs[STATS_OVERLAY] == true }
+
+    suspend fun setStatsOverlay(enabled: Boolean) {
+        store.edit { prefs -> prefs[STATS_OVERLAY] = enabled }
+    }
+
     /** Whether the library lists only games that support a controller. */
     val controllerOnly: Flow<Boolean> = store.data
         .catch { e ->
@@ -118,6 +129,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val DEVICE_ID = stringPreferencesKey("device_id")
         val READINESS_SEEN = booleanPreferencesKey("readiness_seen")
         val RECORD_STREAM = booleanPreferencesKey("record_stream")
+        val STATS_OVERLAY = booleanPreferencesKey("stats_overlay")
         val CONTROLLER_ONLY = booleanPreferencesKey("library_controller_only")
         val QUALITY_CHOICE = intPreferencesKey("quality_mbps")
         val VIDEO_CODEC = stringPreferencesKey("video_codec")

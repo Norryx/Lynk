@@ -58,6 +58,7 @@ fun HomeScreen(
     onExportDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenQuality: () -> Unit = {},
+    onOpenController: () -> Unit = {},
     language: AppLanguage = AppLanguage.System,
     onChangeLanguage: () -> Unit = {},
 ) {
@@ -114,6 +115,7 @@ fun HomeScreen(
         Spacer(Modifier.height(32.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             LynkButton(stringResource(R.string.quality_title), onClick = onOpenQuality)
+            LynkButton(stringResource(R.string.controller_button), onClick = onOpenController)
             val name = stringResource(
                 when (language) {
                     AppLanguage.System -> R.string.language_system

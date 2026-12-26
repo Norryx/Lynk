@@ -98,6 +98,18 @@
     <string name="stream_quit_failed">Hru se nepodařilo ukončit. Zkuste to znovu, nebo ji nechte běžet.</string>
     <string name="home_games_ready">Vyberte hru, kterou chcete spustit na počítači.</string>
     <string name="quality_title">Kvalita obrazu</string>
+    <string name="controller_button">Zkouška ovladače</string>
+    <string name="controller_title">Zkouška ovladače</string>
+    <string name="controller_none">Žádný ovladač nenalezen. Zapněte ho nebo ho spárujte v nastavení televize a objeví se tady.</string>
+    <string name="controller_hint">Stiskněte každé tlačítko a pohněte oběma páčkami i oběma spouštěmi.</string>
+    <string name="controller_buttons">Zachycená tlačítka: %1$d z %2$d</string>
+    <string name="controller_legend">[Název] je právě stisknuté, název bez závorek už bylo vidět, tečka zatím ne.</string>
+    <string name="controller_left_stick">Levá páčka: %1$s, %2$s</string>
+    <string name="controller_right_stick">Pravá páčka: %1$s, %2$s</string>
+    <string name="controller_triggers">Spouště: %1$s a %2$s</string>
+    <string name="controller_all_ok">Všechno dorazilo. Ovladač funguje.</string>
+    <string name="controller_keep_going">Něco ještě nedorazilo. Když se tlačítko tady nikdy neukáže, chyba je v ovladači nebo jeho spojení, ne v Lynku.</string>
+    <string name="controller_back">Zpět tuto zkoušku zavře.</string>
     <string name="quality_link_cable">Připojeno kabelem.</string>
     <string name="quality_link_wifi5">Připojeno přes 5GHz Wi-Fi.</string>
     <string name="quality_link_wifi24">Připojeno přes 2,4GHz Wi-Fi.</string>
@@ -116,6 +128,8 @@
     <string name="quality_check_again">Zkontrolovat znovu</string>
     <string name="quality_log_off">[  ] Zaznamenávat průběh připojení</string>
     <string name="quality_log_on">[x] Zaznamenávat průběh připojení</string>
+    <string name="quality_stats_off">[  ] Za chodu ukazovat statistiky přenosu</string>
+    <string name="quality_stats_on">[x] Za chodu ukazovat statistiky přenosu</string>
     <string name="wake_asleep_title">%1$s neodpovídá</string>
     <string name="wake_asleep_body">Možná spí. Lynk může po domácí síti poslat signál k probuzení. Pokud je počítač vypnutý nebo odpojený ze zásuvky, nemusí to fungovat.</string>
     <string name="wake_button">Probudit počítač</string>

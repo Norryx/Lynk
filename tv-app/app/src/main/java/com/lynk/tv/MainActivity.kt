@@ -17,6 +17,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -30,6 +33,7 @@ import com.lynk.tv.ui.pairing.DiscoverScreen
 import com.lynk.tv.ui.pairing.ManualScreen
 import com.lynk.tv.ui.pairing.PairedScreen
 import com.lynk.tv.ui.pairing.PairingScreen
+import com.lynk.tv.ui.controller.ControllerPanel
 import com.lynk.tv.ui.quality.QualityPanel
 import com.lynk.tv.ui.quality.pictureLabel
 import com.lynk.tv.ui.readiness.ReadinessScreen
@@ -54,7 +58,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.streamStarts.collect { target ->
-                    streamScreen.launch(container.streamEngine.streamIntent(target, viewModel.streamBitrateMbps(), viewModel.recordStream(), viewModel.videoSettings()))
+                    streamScreen.launch(container.streamEngine.streamIntent(target, viewModel.streamBitrateMbps(), viewModel.recordStream(), viewModel.videoSettings(), viewModel.statsOverlay()))
                 }
             }
         }
@@ -85,7 +89,11 @@ class MainActivity : ComponentActivity() {
                 val qualityOpen by viewModel.qualityOpen.collectAsStateWithLifecycle()
                 val controllerOnly by viewModel.controllerOnly.collectAsStateWithLifecycle()
 
+                var controllerOpen by remember { mutableStateOf(false) }
+
                 BackHandler(enabled = screen != Screen.Home) { viewModel.back() }
+
+                if (controllerOpen) ControllerPanel(onClose = { controllerOpen = false })
 
                 if (qualityOpen) {
                     QualityPanel(
@@ -97,6 +105,7 @@ class MainActivity : ComponentActivity() {
                         onCheckAgain = viewModel::checkNetwork,
                         onRecord = viewModel::setRecordStream,
                         onClose = viewModel::closeQuality,
+                        onStats = viewModel::setStatsOverlay,
                     )
                 }
 
@@ -117,6 +126,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenPc = viewModel::openPc,
                                 onExportDiagnostics = viewModel::exportDiagnostics,
                                 onOpenQuality = viewModel::openQuality,
+                                onOpenController = { controllerOpen = true },
                                 language = AppLanguage.current(this@MainActivity),
                                 onChangeLanguage = { AppLanguage.choose(this@MainActivity, AppLanguage.current(this@MainActivity).next()) },
                             )

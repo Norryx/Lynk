@@ -78,7 +78,7 @@ class QualityPanelTest {
         var closed = 0
         show(onClose = { closed++ })
         val wanted = VideoResolution.entries.map(QualityTags::resolution) +
-            listOf(QualityTags.FpsMenu, QualityTags.Auto, QualityTags.BitrateMenu, QualityTags.CodecMenu, QualityTags.Check, QualityTags.Record, QualityTags.Done)
+            listOf(QualityTags.FpsMenu, QualityTags.Auto, QualityTags.BitrateMenu, QualityTags.CodecMenu, QualityTags.Check, QualityTags.Record, QualityTags.Stats, QualityTags.Done)
 
         assertEquals(emptyList<String>(), wanted - reach(wanted))
         rule.onNodeWithTag(QualityTags.Done).assertIsFocused()

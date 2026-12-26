@@ -102,7 +102,7 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
             ?: "default"
 
     /** Streams with the chosen size, frame rate, codec and bitrate, then returns the Intent that starts the stream screen. */
-    fun streamIntent(target: StreamTarget, bitrateMbps: Int, record: Boolean, video: QualitySettings): Intent {
+    fun streamIntent(target: StreamTarget, bitrateMbps: Int, record: Boolean, video: QualitySettings, statsOverlay: Boolean = false): Intent {
         recorder.start(record, bitrateMbps, currentLink(context), video)
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             // The stream screen follows the app. From Android 13 the system does that itself.
@@ -114,6 +114,7 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
             .remove("frame_pacing")
             // Otherwise holding Start turns the gamepad into a mouse, and games use Start.
             .putBoolean("checkbox_mouse_emulation", false)
+            .putBoolean("checkbox_enable_perf_overlay", statsOverlay)
             .putInt("seekbar_bitrate_kbps", bitrateMbps * 1000)
             .apply()
         return Intent(context, Game::class.java).apply {

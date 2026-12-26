@@ -101,6 +101,18 @@
     <string name="stream_quit_failed">The game could not be closed. Try again, or leave it running.</string>
     <string name="home_games_ready">Choose a game to start on your PC.</string>
     <string name="quality_title">Picture quality</string>
+    <string name="controller_button">Controller check</string>
+    <string name="controller_title">Controller check</string>
+    <string name="controller_none">No controller found. Switch it on, or pair it in the TV settings, and it appears here.</string>
+    <string name="controller_hint">Press every button and move both sticks and both triggers.</string>
+    <string name="controller_buttons">Buttons seen: %1$d of %2$d</string>
+    <string name="controller_legend">[Name] is held now, a plain name was seen, a dot has not been seen yet.</string>
+    <string name="controller_left_stick">Left stick: %1$s, %2$s</string>
+    <string name="controller_right_stick">Right stick: %1$s, %2$s</string>
+    <string name="controller_triggers">Triggers: %1$s and %2$s</string>
+    <string name="controller_all_ok">Everything arrives. The controller works.</string>
+    <string name="controller_keep_going">Something has not arrived yet. If a button never shows up here, the controller or its connection is the problem, not Lynk.</string>
+    <string name="controller_back">Back closes this check.</string>
     <string name="quality_link_cable">Connected by cable.</string>
     <string name="quality_link_wifi5">Connected over 5 GHz Wi-Fi.</string>
     <string name="quality_link_wifi24">Connected over 2.4 GHz Wi-Fi.</string>
@@ -126,6 +138,8 @@
     <string name="quality_check_again">Check again</string>
     <string name="quality_log_off">[  ] Record connection log</string>
     <string name="quality_log_on">[x] Record connection log</string>
+    <string name="quality_stats_off">[  ] Show live statistics while streaming</string>
+    <string name="quality_stats_on">[x] Show live statistics while streaming</string>
     <string name="wake_asleep_title">%1$s is not answering</string>
     <string name="wake_asleep_body">It may be asleep. Lynk can send a wake signal over your home network. If the PC is switched off or unplugged, this may not work.</string>
     <string name="wake_button">Wake PC</string>

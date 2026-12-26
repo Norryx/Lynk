@@ -47,6 +47,7 @@ object QualityTags {
     const val Auto = "quality_auto"
     const val Check = "quality_check"
     const val Record = "quality_record"
+    const val Stats = "quality_stats"
     const val BitrateMenu = "quality_bitrate_menu"
     const val CodecMenu = "quality_codec_menu"
     const val FpsMenu = "quality_fps_menu"
@@ -70,6 +71,7 @@ fun QualityPanel(
     onCheckAgain: () -> Unit,
     onRecord: (Boolean) -> Unit,
     onClose: () -> Unit,
+    onStats: (Boolean) -> Unit = {},
 ) {
     // The open list, if any. Back closes it first and the panel only afterwards.
     var open by remember { mutableStateOf<Menu?>(null) }
@@ -182,6 +184,10 @@ fun QualityPanel(
                 LynkButton(
                     stringResource(if (state.record) R.string.quality_log_on else R.string.quality_log_off),
                     { onRecord(!state.record) }, Modifier.rowEnds(0, 1).testTag(QualityTags.Record), compact = true,
+                )
+                LynkButton(
+                    stringResource(if (state.statsOverlay) R.string.quality_stats_on else R.string.quality_stats_off),
+                    { onStats(!state.statsOverlay) }, Modifier.rowEnds(0, 1).testTag(QualityTags.Stats), compact = true,
                 )
                 LynkButton(stringResource(R.string.quality_done), onClose, Modifier.rowEnds(0, 1).testTag(QualityTags.Done), compact = true)
             }
