@@ -425,7 +425,7 @@ public partial class App : Application
     {
         if (_streaming is null || _installer is null) return "";
 
-        if (status == StreamingStatus.NeedsSetup && !_checkAgainFailed && !_streaming.SettingsOutdated && _streaming.GetLogin() is not null)
+        if (status == StreamingStatus.NeedsSetup && !_checkAgainFailed && !_streaming.ServiceStopped && !_streaming.SettingsOutdated && _streaming.GetLogin() is not null)
         {
             // Already configured: "Check again" only re-reads the state, no administrator prompt.
             if (await _streaming.WaitUntilReadyAsync(TimeSpan.FromSeconds(20)))

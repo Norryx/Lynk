@@ -52,7 +52,8 @@ public static class CompatibilityReport
             : new("network", Texts.Get("NetworkTitle"), CheckStatus.Problem, Texts.Get("NetworkNone")));
 
         checks.Add(f.Sunshine.Installed
-            ? new("sunshine", Texts.Get("StreamingHost"), CheckStatus.Ok,
+            ? new("sunshine", Texts.Get("StreamingHost"),
+                f.Sunshine.ServiceState is "Stopped" or "StopPending" ? CheckStatus.Warning : CheckStatus.Ok,
                 Texts.Get("SunshineFound", f.Sunshine.Version ?? Texts.Get("UnknownVersion"),
                     f.Sunshine.ServiceState is null ? "." : Texts.Get("Service", ServiceName(f.Sunshine.ServiceState))))
             : new("sunshine", Texts.Get("StreamingHost"), CheckStatus.Warning,

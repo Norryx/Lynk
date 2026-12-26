@@ -118,6 +118,14 @@ public class SetupTests
         Assert.Equal(CheckStatus.Warning, checks.Single(c => c.Id == "sunshine").Status);
     }
 
+    [Fact]
+    public void A_stopped_streaming_service_is_a_warning_and_a_running_one_is_not()
+    {
+        var stopped = new SunshineStatus(true, "1", "C:\\Sunshine", "Stopped");
+        Assert.Equal(CheckStatus.Warning, CompatibilityReport.Evaluate(Facts(s: stopped)).Single(c => c.Id == "sunshine").Status);
+        Assert.Equal(CheckStatus.Ok, CompatibilityReport.Evaluate(Facts(s: stopped with { ServiceState = "Running" })).Single(c => c.Id == "sunshine").Status);
+    }
+
     [Theory]
     [InlineData("10.0.0.1", true)]
     [InlineData("192.168.1.1", true)]

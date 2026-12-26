@@ -214,6 +214,26 @@ public sealed class StreamingStoresTests : IDisposable
     }
 
     [Fact]
+    public async Task A_stopped_service_is_named_and_offered_a_repair_not_a_second_wait()
+    {
+        var paths = new AppPaths(_dir);
+        var state = "Stopped";
+        var host = new StreamingHost(paths, () => new SunshineStatus(true, "1", _dir, state));
+        host.MarkManaged();
+        new StreamingStateStore(paths.StreamingStateFile).Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = StreamingHost.CurrentSettingsRevision });
+
+        var info = await host.EvaluateAsync();
+
+        Assert.True(host.ServiceStopped);
+        Assert.Equal(StreamingStatus.NeedsSetup, info.Status);
+        Assert.Equal("Repair", info.ActionText);
+
+        state = "Running";
+        Assert.False(host.ServiceStopped);
+        Assert.Equal("Check again", (await host.EvaluateAsync()).ActionText);
+    }
+
+    [Fact]
     public async Task A_host_set_up_by_an_older_lynk_is_offered_the_update_once()
     {
         var paths = new AppPaths(_dir);

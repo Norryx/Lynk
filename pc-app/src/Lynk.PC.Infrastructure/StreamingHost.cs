@@ -67,6 +67,13 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             return new StreamingInfo(StreamingStatus.Ready, Texts.Get("HostReady"), null);
         }
 
+        if (IsStopped(sunshine))
+        {
+            logger?.LogWarning("The streaming host service is stopped");
+            return new StreamingInfo(StreamingStatus.NeedsSetup,
+                Texts.Get("HostStopped"), Texts.Get("RepairHost"));
+        }
+
         if (_state.Load().ConfiguredAt is not null)
         {
             logger?.LogWarning("The streaming host did not answer its local API although setup had run");
@@ -95,6 +102,12 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             await Task.Delay(pause ?? TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>True when Windows reports the host's service as stopped. Waiting does not help then, only starting it.</summary>
+    public bool ServiceStopped => IsStopped(detect());
+
+    private static bool IsStopped(SunshineStatus status) =>
+        status.Installed && status.ServiceState is "Stopped" or "StopPending";
 
     /// <summary>True for a host that was set up by an older Lynk and lacks a newer setting.</summary>
     public bool SettingsOutdated
