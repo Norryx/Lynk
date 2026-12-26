@@ -66,6 +66,7 @@
     <string name="launch_running">%1$s se spustila na počítači.</string>
     <string name="launch_back_to_library">Zpět na hry</string>
     <string name="launch_busy">Počítač už nějakou hru spouští. Chvíli počkejte a zkuste to znovu.</string>
+    <string name="launch_streaming_elsewhere">Počítač už streamuje na jiné zařízení. Ukončete hru tam a zkuste to znovu.</string>
     <string name="launch_not_ready">Počítač ještě není připraven. Zkuste to za chvíli.</string>
     <string name="launch_removed">Tato hra byla na počítači odebrána.</string>
     <string name="launch_unavailable">Hru se na počítači nepodařilo najít. Možná byla přesunuta nebo odinstalována.</string>

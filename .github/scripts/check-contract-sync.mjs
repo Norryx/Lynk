@@ -18,7 +18,7 @@ const specPort = must(spec, /default:\s*"(\d+)"/, "default port in the contract"
 
 const pcVersion = must(read("pc-app/src/Lynk.PC.Core/AppVersionInfo.cs"), /CurrentApiVersion\s*=\s*"([\d.]+)"/, "PC CurrentApiVersion");
 const pcPort = must(read("pc-app/src/Lynk.PC.Core/ApiDefaults.cs"), /Port\s*=\s*(\d+)/, "PC default port");
-const tvVersion = must(read("tv-app/app/build.gradle.kts"), /"API_VERSION",\s*"\\"([\d.]+)\\""/, "TV API_VERSION");
+const tvVersion = must(read("tv-app/core/src/main/java/com/lynk/tv/AppInfo.kt"), /API_VERSION\s*=\s*"([\d.]+)"/, "TV API_VERSION");
 
 const problems = [];
 if (pcVersion !== specVersion) problems.push(`PC API version ${pcVersion} != contract ${specVersion}`);

@@ -44,7 +44,12 @@ enum class LaunchProblem {
     /** A different game is still running on the PC from an earlier session. */
     OtherGameRunning,
 
+    /** The PC streams to one device at a time and another one has it. */
+    StreamingElsewhere,
 }
+
+/** Contract error code behind [LaunchProblem.StreamingElsewhere]. */
+const val STREAMING_ELSEWHERE = "host_streaming_elsewhere"
 
 enum class QuitState {
     /** The stream ended and the game may still run: ask whether to quit it. */
@@ -113,6 +118,7 @@ class GameLibrary(
                 when {
                     r.status == 401 -> LaunchUi.Unauthorized
                     r.status == 404 -> LaunchUi.Problem(game.title, LaunchProblem.GameRemoved)
+                    r.code == STREAMING_ELSEWHERE -> LaunchUi.Problem(game.title, LaunchProblem.StreamingElsewhere)
                     r.status == 409 && r.code == "host_busy" -> LaunchUi.Problem(game.title, LaunchProblem.Busy)
                     r.status == 409 -> LaunchUi.Problem(game.title, LaunchProblem.NotReady)
                     else -> LaunchUi.Problem(game.title, LaunchProblem.Failed)

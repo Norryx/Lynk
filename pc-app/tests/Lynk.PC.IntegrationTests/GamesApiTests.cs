@@ -100,6 +100,29 @@ public class GamesApiTests
     }
 
     [Fact]
+    public async Task Only_one_device_gets_the_stream_and_the_other_cannot_touch_its_game()
+    {
+        var (f, tv, game) = await ReadyAsync();
+        await using var _ = f;
+        var phone = await new ApiFixture.TvSession(f).PairFullyAsync();
+        Task<HttpResponseMessage> Post(string path, string token) => f.Http.SendAsync(f.Authed(path, token, HttpMethod.Post));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post("/api/v1/streaming/session", "wrong")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/v1/streaming/session", tv)).StatusCode);
+        f.Streaming = true;
+
+        foreach (var path in new[] { "/api/v1/streaming/session", $"/api/v1/games/{game.Id}/launch", $"/api/v1/games/{game.Id}/stop" })
+        {
+            var refused = await Post(path, phone);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal("host_streaming_elsewhere", (await Json(refused)).GetProperty("code").GetString());
+        }
+        Assert.Empty(f.Launcher.Started);
+        Assert.Empty(f.Stopper.Stopped);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/v1/games/{game.Id}/stop", tv)).StatusCode);
+    }
+
+    [Fact]
     public async Task Launch_ignores_any_path_or_command_in_the_request()
     {
         var (f, token, game) = await ReadyAsync();

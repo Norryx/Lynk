@@ -5,7 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
-import com.lynk.tv.BuildConfig
+import com.lynk.tv.API_VERSION
+import com.lynk.tv.AppInfo
 import com.lynk.tv.host.HostSnapshot
 import com.lynk.tv.logging.AppLog
 import com.lynk.tv.logging.FileLogSink
@@ -16,6 +17,7 @@ import java.time.Instant
 /** Creates the diagnostics zip under files/diagnostics and exposes it through FileProvider. */
 class DiagnosticExporter(
     private val context: Context,
+    private val app: AppInfo,
     private val logSink: FileLogSink,
     private val streamSink: FileLogSink,
 ) {
@@ -26,12 +28,12 @@ class DiagnosticExporter(
             ?.drop(2)?.forEach { it.delete() }
 
         val now = Instant.now()
-        val file = File(dir, "lynk-tv-diagnostics-${now.epochSecond}.zip")
+        val file = File(dir, "lynk-${app.deviceType}-diagnostics-${now.epochSecond}.zip")
         val info = BundleInfo(
-            versionName = BuildConfig.VERSION_NAME,
-            versionCode = BuildConfig.VERSION_CODE,
-            gitSha = BuildConfig.GIT_SHA,
-            apiVersion = BuildConfig.API_VERSION,
+            versionName = app.versionName,
+            versionCode = app.versionCode,
+            gitSha = app.gitSha,
+            apiVersion = API_VERSION,
             androidRelease = Build.VERSION.RELEASE.orEmpty(),
             sdkInt = Build.VERSION.SDK_INT,
             device = "${Build.MANUFACTURER} ${Build.MODEL}",

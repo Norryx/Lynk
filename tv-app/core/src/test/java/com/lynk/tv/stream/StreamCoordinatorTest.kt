@@ -46,6 +46,19 @@ class StreamCoordinatorTest {
     }
 
     @Test
+    fun nothing_is_started_while_the_pc_streams_to_another_device() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        pc.streamingElsewhere = true
+
+        assertEquals(LaunchUi.Problem("Doom Eternal", LaunchProblem.StreamingElsewhere), launch().last())
+        assertTrue(engine.calls.isEmpty())
+
+        pc.streamingElsewhere = false
+        engine.hostResults = mutableListOf(EngineHostResult.Ok(desktopAndDoom))
+        assertTrue(launch().last() is LaunchUi.Streaming)
+    }
+
+    @Test
     fun the_first_launch_pairs_the_stream_and_remembers_the_certificate() = runBlocking {
         engine.hostResults = mutableListOf(EngineHostResult.Ok(desktopAndDoom))
 

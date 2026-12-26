@@ -1,35 +1,12 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Short git sha for version metadata; falls back to "unknown" outside a git checkout.
-val gitSha: String = try {
-    providers.exec {
-        commandLine("git", "rev-parse", "--short", "HEAD")
-        isIgnoreExitValue = true
-    }.standardOutput.asText.get().trim().ifEmpty { "unknown" }
-} catch (e: Exception) {
-    "unknown"
-}
-
-// Release signing. The key never lives in the repository: `tv-app/keystore.properties` (git-ignored) with storeFile,
-// storePassword, keyAlias and keyPassword, or the environment variables LYNK_KEYSTORE, LYNK_KEYSTORE_PASSWORD,
-// LYNK_KEY_ALIAS and LYNK_KEY_PASSWORD. With neither, assembleRelease produces an unsigned APK.
-val signing: Map<String, String> = run {
-    val file = rootProject.file("keystore.properties")
-    val fromFile = Properties().takeIf { file.exists() }?.also { props -> file.inputStream().use { props.load(it) } }
-    fun pick(key: String, env: String): String? = fromFile?.getProperty(key) ?: System.getenv(env)
-    listOfNotNull(
-        pick("storeFile", "LYNK_KEYSTORE")?.let { "storeFile" to it },
-        pick("storePassword", "LYNK_KEYSTORE_PASSWORD")?.let { "storePassword" to it },
-        pick("keyAlias", "LYNK_KEY_ALIAS")?.let { "keyAlias" to it },
-        pick("keyPassword", "LYNK_KEY_PASSWORD")?.let { "keyPassword" to it },
-    ).toMap().takeIf { it.size == 4 } ?: emptyMap()
-}
+// Shared with :mobile, see the root build file.
+val gitSha: String by rootProject.extra
+val signing: Map<String, String> by rootProject.extra
 
 android {
     namespace = "com.lynk.tv"
@@ -46,8 +23,6 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
-        // Semver of host-api.openapi.yaml this build was written against.
-        buildConfigField("String", "API_VERSION", "\"0.5.0\"")
     }
 
     buildFeatures {
@@ -104,8 +79,8 @@ android {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
-    // Upstream Moonlight Android with a short patch list (see tv-app/README.md). Only its stream activity is used.
-    implementation(project(":moonlight"))
+    // Everything but the screens; brings the Moonlight module along.
+    implementation(project(":core"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

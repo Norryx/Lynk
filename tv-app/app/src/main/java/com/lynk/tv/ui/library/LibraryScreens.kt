@@ -49,6 +49,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.compose.foundation.BorderStroke
+import com.lynk.tv.LibraryProblemKind
 import com.lynk.tv.LibraryUi
 import com.lynk.tv.R
 import com.lynk.tv.library.LaunchProblem
@@ -151,8 +152,6 @@ fun LibraryScreen(
         }
     }
 }
-
-enum class LibraryProblemKind { Unreachable, IdentityChanged, Failed }
 
 /** The filled library: the chosen game large on top, every game in one row below. */
 @Composable
@@ -257,8 +256,8 @@ private fun ColumnScope.Shelf(
 private fun statusText(game: GameDto): String? = when {
     !game.launchable -> stringResource(R.string.library_not_found_on_pc)
     game.updating ->
-        if (game.updateProgress != null) stringResource(R.string.library_updating_progress, game.updateProgress)
-        else stringResource(R.string.library_updating)
+        game.updateProgress?.let { stringResource(R.string.library_updating_progress, it) }
+            ?: stringResource(R.string.library_updating)
     game.updatePending -> stringResource(R.string.library_update_available)
     else -> null
 }
@@ -424,6 +423,7 @@ fun LaunchScreen(
                     LaunchProblem.IdentityChanged -> stringResource(R.string.launch_identity)
                     LaunchProblem.Failed -> stringResource(R.string.launch_generic)
                     LaunchProblem.StreamingNotReady -> stringResource(R.string.launch_streaming_not_ready)
+                    LaunchProblem.StreamingElsewhere -> stringResource(R.string.launch_streaming_elsewhere)
                     LaunchProblem.SetupFailed -> stringResource(R.string.launch_setup_failed)
                     LaunchProblem.GameNotShared -> stringResource(R.string.launch_not_shared, state.title)
                     LaunchProblem.OtherGameRunning -> state.runningTitle?.let { stringResource(R.string.launch_other_running_named, it) }

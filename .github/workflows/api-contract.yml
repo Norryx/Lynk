@@ -9,7 +9,7 @@ on:
       - ".github/scripts/**"
       - ".github/workflows/api-contract.yml"
       - "pc-app/src/Lynk.PC.Core/**"
-      - "tv-app/app/build.gradle.kts"
+      - "tv-app/core/**"
   pull_request:
     paths:
       - "host-api.openapi.yaml"
@@ -17,7 +17,7 @@ on:
       - ".github/scripts/**"
       - ".github/workflows/api-contract.yml"
       - "pc-app/src/Lynk.PC.Core/**"
-      - "tv-app/app/build.gradle.kts"
+      - "tv-app/core/**"
 
 jobs:
   lint:

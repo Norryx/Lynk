@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using System.Text;
 
 namespace Lynk.PC.Infrastructure;
@@ -7,6 +8,25 @@ public sealed class StreamConnections(Func<string?> sunshineDirectory)
 {
     private const string Marker = "CLIENT CONNECTED";
     private const string SessionMarker = "New streaming session started [active sessions: ";
+
+    /// <summary>Video port of the streaming host at its default base port 47989.</summary>
+    private const int VideoPort = 47998;
+
+    /// <summary>
+    /// True while a stream runs. The host opens this port with its first session and closes it with the last one, also
+    /// when a device just disappears, so unlike the log it cannot claim a stream that is long gone.
+    /// </summary>
+    public static bool PortOpen()
+    {
+        try
+        {
+            return IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(e => e.Port == VideoPort);
+        }
+        catch (NetworkInformationException)
+        {
+            return false;
+        }
+    }
 
     private long? _position;
 

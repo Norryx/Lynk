@@ -25,4 +25,4 @@ jobs:
       - name: Build, unit tests and lint
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+          ./gradlew --no-daemon :core:testDebugUnitTest :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :mobile:assembleDebug :mobile:testDebugUnitTest :mobile:lintDebug

@@ -3,6 +3,7 @@ package com.lynk.tv.stream
 import com.lynk.tv.library.LaunchProblem
 import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.QuitState
+import com.lynk.tv.library.STREAMING_ELSEWHERE
 import com.lynk.tv.logging.AppLog
 import com.lynk.tv.pairing.ApiResult
 import com.lynk.tv.pairing.GameDto
@@ -53,6 +54,12 @@ class StreamCoordinator(
 
     fun launch(game: GameDto, api: HostApi, credential: String, address: String): Flow<LaunchUi> = flow {
         emit(LaunchUi.Starting(game.title))
+
+        // Any other answer (an older PC, a short network failure) does not decide anything: the steps below report it.
+        val begun = api.beginStream(credential)
+        if (begun is ApiResult.Http && begun.code == STREAMING_ELSEWHERE) {
+            return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.StreamingElsewhere))
+        }
 
         var retriedSetup = false
         var unanswered = 0

@@ -131,6 +131,7 @@ internal sealed class ApiFixture : IAsyncDisposable
     /// <summary>Counts instead of sleeping: a test must never suspend the PC.</summary>
     public int Slept { get; private set; }
     public PcSleep Sleep { get; private set; } = null!;
+    public bool Streaming { get; set; }
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -148,7 +149,8 @@ internal sealed class ApiFixture : IAsyncDisposable
         _app = CompanionApi.Build(new CompanionApiOptions(
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
-            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers, MaxVideoHeight: () => MaxVideoHeight, Sleep: Sleep));
+            new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers, MaxVideoHeight: () => MaxVideoHeight, Sleep: Sleep,
+            Gate: new StreamGate(() => Streaming, Time)));
 
         var handler = new HttpClientHandler
         {

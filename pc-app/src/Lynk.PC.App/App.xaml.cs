@@ -25,6 +25,7 @@ public partial class App : Application
     private AppVersionInfo _version = AppVersionInfo.From(typeof(App).Assembly);
     private AppSettings _settings = new();
     private readonly DeviceActivity _activity = new();
+    private readonly StreamGate _gate = new(StreamConnections.PortOpen);
     private readonly HostLifecycleManager _lifecycle = new();
     private WebApplication? _agent;
     private X509Certificate2? _certificate;
@@ -243,7 +244,7 @@ public partial class App : Application
                     local => NetworkInfo.WakeTargetFor(local),
                     _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>()),
                     () => _streaming!.GetVirtualDisplay().Ready ? 2160 : DisplayModes.MaxVideoHeight(),
-                    CreateSleep(), _activity),
+                    CreateSleep(), _activity, _gate),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));

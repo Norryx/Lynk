@@ -49,7 +49,8 @@ public sealed record CompanionApiOptions(
     IGameControllerSupport? Controllers = null,
     Func<int?>? MaxVideoHeight = null,
     PcSleep? Sleep = null,
-    DeviceActivity? Activity = null);
+    DeviceActivity? Activity = null,
+    StreamGate? Gate = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -192,10 +193,15 @@ public static class CompanionApi
                 ? Results.Json(GameBody(g, o.GameStatus.Read(g), o.GameStopper.IsRunning(g), o.GameStopper.IsClosing(g)))
                 : Error(404, "game_not_found", "That game is not on the PC any more."));
 
+        static string CallerId(HttpContext ctx) => ((PairedDevice)ctx.Items[DeviceItem]!).Id;
+        static IResult StreamingElsewhere() =>
+            Error(409, "host_streaming_elsewhere", "The PC is streaming to another device.", retryable: true);
+
         // Closes the game's programs on the PC. The streaming host cannot: a launcher-started game is not its child.
-        authed.MapPost("/games/{gameId}/stop", async (string gameId, CancellationToken ct) =>
+        authed.MapPost("/games/{gameId}/stop", async (string gameId, HttpContext ctx, CancellationToken ct) =>
         {
             if (o.Games.Find(gameId) is not { } g) return Error(404, "game_not_found", "That game is not on the PC any more.");
+            if (o.Gate?.Allows(CallerId(ctx)) == false) return StreamingElsewhere();
             return await o.GameStopper.StopAsync(g, ct).ConfigureAwait(false) switch
             {
                 GameStopResult.Stopped => Results.Json(new { status = "stopped" }),
@@ -215,8 +221,9 @@ public static class CompanionApi
         });
 
         // No request body is read: the program to start comes from the PC catalog, never from the caller.
-        authed.MapPost("/games/{gameId}/launch", (string gameId) =>
+        authed.MapPost("/games/{gameId}/launch", (string gameId, HttpContext ctx) =>
         {
+            if (o.Gate?.Allows(CallerId(ctx)) == false) return StreamingElsewhere();
             var (status, rejection) = o.Launches.Start(gameId);
             return rejection switch
             {
@@ -243,6 +250,10 @@ public static class CompanionApi
                 _ => Error(409, "pairing_busy", "Another TV is being set up for streaming.", retryable: true),
             };
         });
+
+        // The device asks right before it connects to the streaming host, which itself would let several devices in.
+        authed.MapPost("/streaming/session", (HttpContext ctx) =>
+            o.Gate?.TryBegin(CallerId(ctx)) == false ? StreamingElsewhere() : Results.Json(new { status = "granted" }));
 
         // Fixed size and one at a time: it only lets a paired TV time the link, it is not a general download.
         var networkTest = new SemaphoreSlim(1, 1);

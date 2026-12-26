@@ -34,9 +34,12 @@ class GameUpdates(
         if (!status.updating && !status.updatePending) return@flow
 
         if (status.updatePending) {
-            // The launcher starts a waiting update when the game is started; the result of this call does not matter,
-            // the status below shows whether it worked.
-            api.launch(credential, game.id)
+            // The launcher starts a waiting update when the game is started. Except for a PC that streams to another device
+            // the result of this call does not matter, the status below shows whether it worked.
+            val launched = api.launch(credential, game.id)
+            if (launched is ApiResult.Http && launched.code == STREAMING_ELSEWHERE) {
+                return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.StreamingElsewhere))
+            }
         }
 
         var deadline = now() + startTimeoutMs

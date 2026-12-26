@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.5.0
+  version: 0.6.0
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -133,7 +133,7 @@ components:
         updating: { type: boolean, description: "True while the game's launcher (Steam) is downloading an update for it. Added in 0.4.1; absent means false." }
         updatePaused: { type: boolean, description: "The download is paused in the launcher. Added in 0.4.2; absent means false." }
         updatePending: { type: boolean, description: "An update exists but has not started; the launcher starts it when the game is started. Added in 0.4.2; absent means false." }
-        updateProgress: { type: [integer, "null"], minimum: 0, maximum: 99, description: Percent of the update done, null when unknown. Added in 0.4.1. }
+        updateProgress: { type: [integer, "null"], minimum: 0, maximum: 99, description: "Percent of the update done, null when unknown. Added in 0.4.1." }
         lastPlayedAt: { type: [string, "null"], format: date-time }
         running: { type: [boolean, "null"], description: "Only on `GET /games/{gameId}`: whether the game's programs are running on the PC now. Null when the PC cannot tell, and in the list. Added in 0.4.6." }
         controllerSupport: { type: [string, "null"], enum: [full, partial, null], description: "Controller support as the game's launcher states it (Steam). Null when the PC cannot tell, which includes games without any. Added in 0.4.7; absent means null." }
@@ -461,6 +461,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }
+        "409":
+          description: "`host_streaming_elsewhere` (retryable): another device is streaming. Added in 0.6.0."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
         "502":
           description: "`stop_failed`. The game's programs did not close."
           content:
@@ -513,7 +518,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }
         "409":
-          description: Code `host_busy` (a launch is in flight or the host is streaming, retryable) or `host_not_ready` (retryable)
+          description: Code `host_busy` (a launch is in flight or the host is streaming, retryable), `host_streaming_elsewhere` (retryable) or `host_not_ready` (retryable)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }
@@ -536,6 +541,29 @@ paths:
               schema: { $ref: "#/components/schemas/ApiError" }
         "409":
           description: Code `test_busy`, another test is running
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /streaming/session:
+    post:
+      summary: Ask for the stream right before connecting to the streaming host (authenticated). Added in 0.6.0.
+      description: >
+        The PC streams to one device at a time. The permission is held for about 30 seconds until the stream starts, and
+        ends with the stream. The device that has it may ask again. While it is refused, launching and stopping games is
+        refused the same way. A PC older than 0.6.0 answers 404; the device then streams without asking. No request body is read.
+      responses:
+        "200":
+          description: This device may stream now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [granted] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "`host_streaming_elsewhere` (retryable): another device is streaming or about to"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiError" }

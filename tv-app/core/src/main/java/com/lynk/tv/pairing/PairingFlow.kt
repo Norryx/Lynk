@@ -31,6 +31,7 @@ class PairingFlow(
     private val pollIntervalMs: Long = 1500,
     private val lifetimeMs: Long = 120_000,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val deviceType: String = "tv",
 ) {
     fun run(): Flow<PairingState> = flow {
         emit(PairingState.Connecting)
@@ -39,7 +40,7 @@ class PairingFlow(
         val claimSecret = random(32)
 
         val started = when (
-            val r = api.startPairing(deviceName, PairingCrypto.sha256Hex(tvNonce), PairingCrypto.sha256Hex(claimSecret))
+            val r = api.startPairing(deviceName, PairingCrypto.sha256Hex(tvNonce), PairingCrypto.sha256Hex(claimSecret), deviceType)
         ) {
             is ApiResult.Ok -> r.value
             else -> return@flow emit(PairingState.Failed(failureOf(r)))

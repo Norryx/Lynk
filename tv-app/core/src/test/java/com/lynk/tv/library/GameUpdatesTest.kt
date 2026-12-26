@@ -17,6 +17,16 @@ class GameUpdatesTest {
     private val api = HostApi(HostTls.client(PinTrustManager(pc.fingerprint)), HostApi.baseUrl("127.0.0.1", pc.port))
     private val game = GameDto("g1", "Rocket League")
 
+    @org.junit.Test
+    fun an_update_is_not_started_while_the_pc_streams_to_another_device() = kotlinx.coroutines.runBlocking {
+        pc.games = mutableListOf(Triple("g9", "Other", true))
+        pc.updateSteps = listOf("pending")
+        pc.launchRejection = "host_streaming_elsewhere"
+        var last: LaunchUi? = null
+        GameUpdates(api, pc.credential, pollIntervalMs = 1).await(GameDto("g9", "Other")).collect { last = it }
+        org.junit.Assert.assertEquals(LaunchUi.Problem("Other", LaunchProblem.StreamingElsewhere), last)
+    }
+
     @After
     fun stop() = pc.close()
 

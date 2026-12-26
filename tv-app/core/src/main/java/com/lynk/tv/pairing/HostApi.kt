@@ -188,10 +188,14 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     suspend fun pairStreaming(credential: String, pin: String): ApiResult<Unit> =
         post(listOf("streaming", "pairing"), buildJsonObject { put("pin", pin) }, credential, longCall) { }
 
-    suspend fun startPairing(deviceName: String, commit: String, claimSecretHash: String): ApiResult<StartResponse> =
+    /** Asks for the stream; the PC gives it to one device at a time (contract 0.6.0, an older PC answers 404). */
+    suspend fun beginStream(credential: String): ApiResult<Unit> =
+        post(listOf("streaming", "session"), null, credential) { }
+
+    suspend fun startPairing(deviceName: String, commit: String, claimSecretHash: String, deviceType: String = "tv"): ApiResult<StartResponse> =
         post(listOf("pairing", "challenges"), buildJsonObject {
             put("deviceName", deviceName)
-            put("deviceType", "tv")
+            put("deviceType", deviceType)
             put("commit", commit)
             put("claimSecretHash", claimSecretHash)
         }) { json.decodeFromString<StartResponse>(it) }

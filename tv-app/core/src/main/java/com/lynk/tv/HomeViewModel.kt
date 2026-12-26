@@ -29,7 +29,6 @@ import com.lynk.tv.stream.VideoResolution
 import com.lynk.tv.stream.StreamTarget
 import com.lynk.tv.pairing.ApiResult
 import com.lynk.tv.pairing.GameDto
-import com.lynk.tv.ui.library.LibraryProblemKind
 import com.lynk.tv.pairing.HostApi
 import com.lynk.tv.pairing.HostTls
 import com.lynk.tv.pairing.PairedHost
@@ -66,6 +65,8 @@ sealed interface Screen {
     data object Wake : Screen
     data object Readiness : Screen
 }
+
+enum class LibraryProblemKind { Unreachable, IdentityChanged, Failed }
 
 sealed interface LibraryUi {
     data object Loading : LibraryUi
@@ -659,8 +660,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         pairingJob = viewModelScope.launch {
             val trust = PinTrustManager(null)
             val api = HostApi(HostTls.client(trust), HostApi.baseUrl(target.address, target.port))
-            val deviceName = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android TV"
-            PairingFlow(trust, api, deviceName).run().collect { state ->
+            val deviceName = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: container.app.fallbackName
+            PairingFlow(trust, api, deviceName, deviceType = container.app.deviceType).run().collect { state ->
                 _pairing.value = state
                 if (state is PairingState.Paired) onPaired(target, state)
             }

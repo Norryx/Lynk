@@ -25,7 +25,7 @@ import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.QuitState
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.ui.library.LaunchScreen
-import com.lynk.tv.ui.library.LibraryProblemKind
+import com.lynk.tv.LibraryProblemKind
 import com.lynk.tv.ui.library.LibraryScreen
 import com.lynk.tv.ui.library.LibraryTags
 import com.lynk.tv.ui.library.initials

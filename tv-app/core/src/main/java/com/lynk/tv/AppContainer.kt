@@ -26,12 +26,12 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 private val Context.pairingDataStore by preferencesDataStore(name = "pairing")
 
 /** Manual dependency container; replace with Hilt only if the graph outgrows this. */
-class AppContainer(context: Context) {
+class AppContainer(context: Context, val app: AppInfo) {
     val logSink = FileLogSink(File(context.filesDir, "logs"))
     val settings = SettingsRepository(context.settingsDataStore)
     // About two hours of one-second samples, plus the previous file.
     private val streamSink = FileLogSink(File(context.filesDir, "logs"), maxBytes = 1024 * 1024, name = "stream")
-    val diagnostics = DiagnosticExporter(context, logSink, streamSink)
+    val diagnostics = DiagnosticExporter(context, app, logSink, streamSink)
     val pairedHost = PairedHostStore(context.pairingDataStore, KeystoreSecretBox())
     val discovery = HostDiscovery(context)
     val streamEngine = MoonlightEngine(context, StreamRecorder(streamSink))
@@ -43,6 +43,6 @@ class AppContainer(context: Context) {
 
     init {
         AppLog.install(logSink)
-        AppLog.i("app", "Started", mapOf("version" to BuildConfig.VERSION_NAME, "sha" to BuildConfig.GIT_SHA))
+        AppLog.i("app", "Started", mapOf("version" to app.versionName, "sha" to app.gitSha))
     }
 }

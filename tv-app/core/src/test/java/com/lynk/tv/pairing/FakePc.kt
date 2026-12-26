@@ -54,6 +54,10 @@ class FakePc(
     @Volatile var streamingRejection: Pair<Int, String>? = null
     @Volatile var streamingDelayMs: Long = 0
 
+    /** Whether another device has the stream; null is a PC from before contract 0.6.0. */
+    @Volatile var streamingElsewhere: Boolean? = null
+    var lastDeviceType: String? = null
+
     val fingerprint: String = PairingCrypto.sha256Hex(cert.certificate.encoded)
     val credential = "ab".repeat(32)
     var lastCode: String? = null
@@ -107,6 +111,7 @@ class FakePc(
                 if (rateLimited) return error(ex, 429, "rate_limited", retryable = true)
                 commit = field("commit")
                 claimHash = field("claimSecretHash")
+                lastDeviceType = field("deviceType")
                 reply(ex, 201, """{"challengeId":"c1","pcNonce":"${pcNonce.toHex()}","expiresAt":"2026-12-15T12:02:00+00:00"}""")
             }
 
@@ -166,6 +171,12 @@ class FakePc(
                         reply(ex, 202, """{"launchId":"l1","gameId":"$id","state":"launching","errorCode":null}""")
                     }
                 }
+            }
+
+            path == "/api/v1/streaming/session" -> when (streamingElsewhere) {
+                null -> error(ex, 404, "not_found")
+                true -> error(ex, 409, "host_streaming_elsewhere", retryable = true)
+                false -> reply(ex, 200, """{"status":"granted"}""")
             }
 
             path == "/api/v1/streaming/pairing" ->

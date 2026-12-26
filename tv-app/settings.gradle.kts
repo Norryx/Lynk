@@ -21,4 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "lynk-tv"
 include(":app")
+include(":core")
 include(":moonlight")
