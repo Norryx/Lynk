@@ -1,6 +1,8 @@
 package com.lynk.mobile
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -19,6 +21,7 @@ import com.lynk.tv.library.LaunchUi
 import com.lynk.tv.library.QuitState
 import com.lynk.tv.pairing.GameDto
 import com.lynk.tv.pairing.PairingState
+import com.lynk.tv.stream.ScreenSize
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -81,10 +84,30 @@ class ScreensTest {
 
     @Test
     fun only_rates_the_display_can_show_are_offered() {
-        compose.setContent { LynkTheme { QualityContent(QualityUi(screenHz = 90), {}, {}, {}, { calls += it.name }, {}, {}, {}) } }
+        compose.setContent { LynkTheme { QualityContent(QualityUi(screenHz = 90), {}, {}, {}, {}, { calls += it.name }, {}, {}, {}) } }
         compose.onNodeWithText("90 FPS").performScrollTo().performClick()
         compose.onNodeWithText("120 FPS").assertDoesNotExist()
         assertEquals(listOf("Fps90"), calls)
+    }
+
+    private fun quality(state: QualityUi) = compose.setContent {
+        LynkTheme { QualityContent(state, {}, {}, { calls += it.name }, { calls += "own" }, {}, {}, {}, {}) }
+    }
+
+    @Test
+    fun the_size_of_the_phone_can_be_chosen_once_the_pc_has_it() {
+        quality(QualityUi(deviceSize = ScreenSize(2400, 1080), deviceSizeReady = true, wantsDeviceSize = true))
+        compose.onNodeWithText("This device (2400 x 1080)").assertIsSelected().performClick()
+        compose.onNodeWithText("1080p").assertIsNotSelected().performClick()
+        assertEquals(listOf("own", "FullHd"), calls)
+    }
+
+    @Test
+    fun until_the_pc_has_the_size_the_phone_says_where_to_allow_it() {
+        quality(QualityUi(deviceSize = ScreenSize(2400, 1080), deviceSizeReady = false, wantsDeviceSize = true))
+        compose.onNodeWithText("This device (2400 x 1080)").assertDoesNotExist()
+        compose.onNodeWithText("Allow it on the PC", substring = true).assertExists()
+        compose.onNodeWithText("1080p").assertIsSelected()
     }
 }
 

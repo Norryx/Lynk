@@ -191,6 +191,30 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         return outcome;
     }
 
+    private const int MaxScreenSizes = 16;
+
+    /// <summary>
+    /// Gives the virtual screen the size of a phone or tablet, and turns the virtual screen on when it is off.
+    /// The previous choice is kept when the administrator step does not happen.
+    /// </summary>
+    public async Task<ElevatedSetupOutcome> AddScreenSizeAsync(ScreenSize size, Func<Task<ElevatedSetupOutcome>> runSetup)
+    {
+        var previous = _state.Load();
+        // The newest first: when there are too many, the oldest falls off the list but stays in the driver.
+        var sizes = (previous.ScreenSizes ?? []).Prepend(size.ToString()).Distinct().Take(MaxScreenSizes).ToList();
+        _state.Update(s => s with { VirtualDisplay = true, ScreenSizes = sizes });
+        var outcome = await runSetup().ConfigureAwait(false);
+        if (outcome is not (ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed))
+        {
+            _state.Update(s => s with { VirtualDisplay = previous.VirtualDisplay, ScreenSizes = previous.ScreenSizes });
+        }
+        return outcome;
+    }
+
+    /// <summary>Whether a stream can have exactly this size now.</summary>
+    public bool OffersScreenSize(ScreenSize size) =>
+        GetVirtualDisplay().Ready ? VirtualDisplay.Offers(size) : DisplayModes.Has(size);
+
     /// <summary>Records that Lynk owns the host: it installed it, or the user explicitly handed it over.</summary>
     public void MarkManaged() => _state.Update(s => s.Managed ? s : s with { Managed = true, ManagedSince = DateTimeOffset.UtcNow });
 
@@ -252,7 +276,10 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         var screenReady = false;
         if (choice.VirtualDisplay && virtualDisplay is not null)
         {
-            screenReady = await virtualDisplay.EnsureInstalledAsync(ct).ConfigureAwait(false);
+            // The file belongs to the user and this copy is an administrator, so the sizes are checked again.
+            var sizes = (choice.ScreenSizes ?? []).Select(s => ScreenSize.TryParse(s, out var size) ? size : default)
+                .Where(s => s != default).Distinct().Take(MaxScreenSizes).ToList();
+            screenReady = await virtualDisplay.EnsureInstalledAsync(sizes, ct).ConfigureAwait(false);
             if (screenReady) await HideVirtualScreenAsync(ct).ConfigureAwait(false);
         }
 

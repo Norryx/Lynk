@@ -132,6 +132,8 @@ internal sealed class ApiFixture : IAsyncDisposable
     public int Slept { get; private set; }
     public PcSleep Sleep { get; private set; } = null!;
     public bool Streaming { get; set; }
+    public DeviceScreens Screens { get; } = new();
+    public bool ScreenReady { get; set; }
     public X509Certificate2 Certificate { get; }
     public byte[] Fingerprint { get; }
     public HttpClient Http { get; }
@@ -150,7 +152,8 @@ internal sealed class ApiFixture : IAsyncDisposable
             Lifecycle, new AppSettings { HostId = "host-1", DisplayName = "Test PC" },
             AppVersionInfo.From(typeof(CompanionApi).Assembly), Certificate, Pairing,
             new DeviceAuthenticator(Devices), Games, Status, Artwork, Stopper, Launches, StreamPairing, IPAddress.Loopback, Port: 0, Controllers: Controllers, MaxVideoHeight: () => MaxVideoHeight, Sleep: Sleep,
-            Gate: new StreamGate(() => Streaming, Time)));
+            Gate: new StreamGate(() => Streaming, Time),
+            ReportScreen: (id, size) => { Screens.Record(id, size); return ScreenReady; }));
 
         var handler = new HttpClientHandler
         {

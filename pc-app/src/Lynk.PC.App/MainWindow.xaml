@@ -341,12 +341,19 @@
                                             <TextBlock Text="{Binding Type}" Style="{StaticResource Muted}" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding PairedAt}" Style="{StaticResource Muted}" />
                                             <TextBlock Text="{Binding Details}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                                            <StackPanel Visibility="{Binding HasSizeOffer, Converter={StaticResource BoolToVis}}" Margin="0,8,0,0">
+                                                <TextBlock Text="{Binding SizeOffer}" TextWrapping="Wrap" />
+                                                <Button Content="{l:T SizeAllow}" Padding="12,4" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                                        Command="{Binding DataContext.AllowScreenSizeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <TextBlock Text="{Binding SizeMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     <TextBlock Text="{l:T NoTv}" Style="{StaticResource Muted}"
                                Visibility="{Binding HasNoDevices, Converter={StaticResource BoolToVis}}" />
 

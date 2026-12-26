@@ -25,6 +25,7 @@ import com.lynk.tv.stream.QualitySettings
 import com.lynk.tv.stream.StreamQuality
 import com.lynk.tv.stream.VideoCodec
 import com.lynk.tv.stream.VideoFps
+import com.lynk.tv.stream.ScreenSize
 import com.lynk.tv.stream.VideoResolution
 import com.lynk.tv.stream.StreamTarget
 import com.lynk.tv.pairing.ApiResult
@@ -90,7 +91,14 @@ data class QualityUi(
     /** The highest refresh rate of the TV's screen, null when unknown. */
     val screenHz: Int? = null,
     val statsOverlay: Boolean = false,
+    /** The size of this device's own screen, null on a TV. */
+    val deviceSize: ScreenSize? = null,
+    /** Whether the PC can stream [deviceSize]; null while it has not said, and always from an older PC. */
+    val deviceSizeReady: Boolean? = null,
+    val wantsDeviceSize: Boolean = false,
 ) {
+    val usesDeviceSize: Boolean get() = wantsDeviceSize && deviceSize != null && deviceSizeReady == true
+
     /** What a stream that starts now would use. */
     val usedResolution: VideoResolution get() = resolution.within(maxHeight)
     val usedFps: VideoFps get() = fps.within(screenHz)
@@ -234,7 +242,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun chooseResolution(resolution: VideoResolution) {
         viewModelScope.launch {
             container.settings.chooseResolution(resolution)
-            _quality.update { it.copy(resolution = resolution) }
+            _quality.update { it.copy(resolution = resolution, wantsDeviceSize = false) }
+        }
+    }
+
+    fun chooseDeviceSize() {
+        viewModelScope.launch {
+            container.settings.chooseDeviceSize()
+            _quality.update { it.copy(wantsDeviceSize = true) }
         }
     }
 
@@ -246,7 +261,15 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     suspend fun videoSettings(): QualitySettings =
-        container.settings.quality.first().let { it.copy(resolution = it.resolution.within(_quality.value.maxHeight), fps = it.fps.within(container.screenHz())) }
+        container.settings.quality.first().let { stored ->
+            val known = _quality.value
+            stored.copy(
+                resolution = stored.resolution.within(known.maxHeight),
+                fps = stored.fps.within(container.screenHz()),
+                // A foldable may have been opened since the PC was asked, so the size has to be the one it answered about.
+                deviceSize = container.screenSize()?.takeIf { stored.useDeviceSize && known.deviceSizeReady == true && it == known.deviceSize },
+            )
+        }
 
     fun chooseQuality(mbps: Int?) {
         viewModelScope.launch {
@@ -290,6 +313,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     _quality.value.maxHeight,
                     _quality.value.screenHz,
                     container.settings.statsOverlay.first(),
+                    _quality.value.deviceSize,
+                    _quality.value.deviceSizeReady,
+                    stored.useDeviceSize,
                 )
             }
             show(NetworkCheck.Running)
@@ -753,10 +779,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             ?: HostApi(HostTls.client(PinTrustManager(host.fingerprint)), HostApi.baseUrl(host.address, host.port))
                 .also { cachedApi = host to it }
 
-        when (val r = api.hostStatus(credential)) {
+        val screen = container.screenSize()
+        when (val r = api.hostStatus(credential, screen?.toString())) {
             is ApiResult.Ok -> {
                 onHostEvent(HostEvent.Reported(r.value.state, r.value.activeSessionId))
-                _quality.update { it.copy(maxHeight = r.value.maxVideoHeight) }
+                _quality.update { it.copy(maxHeight = r.value.maxVideoHeight, deviceSize = screen, deviceSizeReady = r.value.screenReady) }
                 learnWake(host, api, credential)
                 // The PC came back by itself, for example it was woken with its own power button.
                 if (_screen.value == Screen.Wake && wakeJob?.isActive != true) {

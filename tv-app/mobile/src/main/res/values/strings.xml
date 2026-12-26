@@ -151,4 +151,6 @@
     <string name="home_pc">PC</string>
     <string name="stream_continue">Continue playing</string>
     <string name="open_settings">Picture quality</string>
+    <string name="quality_device_size">This device (%1$s)</string>
+    <string name="quality_device_size_locked">This device can play at its own %1$s, without bars around the picture. Allow it on the PC: in Lynk open Devices and power.</string>
 </resources>

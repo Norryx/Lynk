@@ -38,6 +38,14 @@ class StreamQualityTest {
     }
 
     @Test
+    fun theDevicesOwnSizeIsAskedForLyingOnItsSideAndEven() {
+        assertEquals("2400x1080", ScreenSize.of(1080, 2400).toString())
+        assertEquals("2208x1840", ScreenSize.of(1841, 2209).toString())
+        assertEquals("1920x1080", QualitySettings(useDeviceSize = true).size)
+        assertEquals("2400x1080", QualitySettings(useDeviceSize = true, deviceSize = ScreenSize(2400, 1080)).size)
+    }
+
+    @Test
     fun withoutAMeasurementTheLinkDecides() {
         assertEquals(30, StreamQuality.recommend(LinkType.Ethernet, null))
         assertEquals(10, StreamQuality.recommend(LinkType.Wifi24, null))

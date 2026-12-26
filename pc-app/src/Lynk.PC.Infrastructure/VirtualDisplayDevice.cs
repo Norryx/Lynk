@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -15,6 +16,24 @@ public static class VirtualDisplayDevice
     private const uint RegisterDevice = 0x19;
     private const uint RemoveDevice = 0x05;
     private const uint Force = 1;
+
+    /// <summary>Restarts the driver's devices with Windows' own tool. Needs administrator rights.</summary>
+    public static bool Restart()
+    {
+        var restarted = false;
+        foreach (var id in VirtualDisplay.Instances().ToList())
+        {
+            using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "pnputil.exe"))
+            {
+                ArgumentList = { "/restart-device", id },
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            if (process is null || !process.WaitForExit(TimeSpan.FromSeconds(30))) continue;
+            restarted |= process.ExitCode == 0;
+        }
+        return restarted;
+    }
 
     public static bool Create(string infPath)
     {

@@ -38,13 +38,14 @@ fun QualitySheet(
     onBitrate: (Int?) -> Unit,
     onCodec: (VideoCodec) -> Unit,
     onResolution: (VideoResolution) -> Unit,
+    onDeviceSize: () -> Unit,
     onFps: (VideoFps) -> Unit,
     onCheckAgain: () -> Unit,
     onRecord: (Boolean) -> Unit,
     onStats: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = LynkColors.Card) {
-    QualityContent(state, onBitrate, onCodec, onResolution, onFps, onCheckAgain, onRecord, onStats)
+    QualityContent(state, onBitrate, onCodec, onResolution, onDeviceSize, onFps, onCheckAgain, onRecord, onStats)
 }
 
 @Composable
@@ -53,6 +54,7 @@ fun QualityContent(
     onBitrate: (Int?) -> Unit,
     onCodec: (VideoCodec) -> Unit,
     onResolution: (VideoResolution) -> Unit,
+    onDeviceSize: () -> Unit,
     onFps: (VideoFps) -> Unit,
     onCheckAgain: () -> Unit,
     onRecord: (Boolean) -> Unit,
@@ -63,7 +65,17 @@ fun QualityContent(
 ) {
     Text(stringResource(R.string.quality_title), style = MaterialTheme.typography.headlineSmall)
 
-    Choice(stringResource(R.string.quality_resolution), VideoResolution.available(state.maxHeight), state.usedResolution, { "${it.height}p" }, onResolution)
+    // Null stands for the size of the device's own screen. It comes first because only it fills the whole screen.
+    val own = state.deviceSize?.let { "${it.width} x ${it.height}" }.orEmpty()
+    val ownLabel = stringResource(R.string.quality_device_size, own)
+    Choice<VideoResolution?>(
+        stringResource(R.string.quality_resolution),
+        (if (state.deviceSizeReady == true) listOf(null) else emptyList()) + VideoResolution.available(state.maxHeight),
+        if (state.usesDeviceSize) null else state.usedResolution,
+        { it?.let { fixed -> "${fixed.height}p" } ?: ownLabel },
+        { if (it == null) onDeviceSize() else onResolution(it) },
+    )
+    if (state.deviceSizeReady == false) Body(stringResource(R.string.quality_device_size_locked, own))
     Choice(stringResource(R.string.quality_fps), VideoFps.available(state.screenHz), state.usedFps, { "${it.value} FPS" }, onFps)
     val automatic = stringResource(R.string.quality_auto)
     Choice(

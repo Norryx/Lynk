@@ -25,6 +25,7 @@ public partial class App : Application
     private AppVersionInfo _version = AppVersionInfo.From(typeof(App).Assembly);
     private AppSettings _settings = new();
     private readonly DeviceActivity _activity = new();
+    private readonly DeviceScreens _screens = new();
     private readonly StreamGate _gate = new(StreamConnections.PortOpen);
     private readonly HostLifecycleManager _lifecycle = new();
     private WebApplication? _agent;
@@ -62,7 +63,7 @@ public partial class App : Application
                 new GamepadDriverRunner(), GamepadDriverDetector.IsInstalled);
             var screen = new VirtualDisplayInstaller(Distribution.PinnedVirtualDisplay, new HttpFileDownloader(new HttpClient()),
                 VirtualDisplay.IsInstalled, VirtualDisplayDevice.Create, VirtualDisplayInstaller.SetSettingsFolder,
-                VirtualDisplay.DefaultDirectory);
+                VirtualDisplay.DefaultDirectory, restartDevice: VirtualDisplayDevice.Restart);
             var code = await new StreamingHost(_paths, () => SunshineDetector.Detect(), gamepadDriver: driver, virtualDisplay: screen)
                 .ElevatedMainAsync();
             Shutdown(code);
@@ -138,7 +139,8 @@ public partial class App : Application
                 LoadThumbnail, () => _startup.IsEnabled, _startup.Set, SetAllowTvSleepAsync,
                 () => Task.Run(() => _streaming.GetVirtualDisplay()), ApplyVirtualDisplayAsync,
                 _activity.Last, MeasureLatencyAsync,
-                () => _streaming.GetAudioOutput(), () => _streaming.ListAudioDevicesAsync(), ApplyAudioOutputAsync);
+                () => _streaming.GetAudioOutput(), () => _streaming.ListAudioDevicesAsync(), ApplyAudioOutputAsync,
+                id => _screens.Of(id) is { } size && !_streaming.OffersScreenSize(size) ? size : null, AllowScreenSizeAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services)
             {
                 AddDevice = new AddDeviceViewModel(_paths.Root, new AndroidApps(
@@ -153,6 +155,7 @@ public partial class App : Application
                 ShowNewRequests();
             });
             _devices.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
+            _screens.Changed += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshDevices());
             _games.StatusChanged += (_, _) => Dispatcher.BeginInvoke(() => _viewModel.RefreshGames());
             _games.Changed += (_, _) =>
             {
@@ -246,7 +249,12 @@ public partial class App : Application
                     local => NetworkInfo.WakeTargetFor(local),
                     _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>()),
                     () => _streaming!.GetVirtualDisplay().Ready ? 2160 : DisplayModes.MaxVideoHeight(),
-                    CreateSleep(), _activity, _gate),
+                    CreateSleep(), _activity, _gate,
+                    (device, size) =>
+                    {
+                        _screens.Record(device, size);
+                        return _streaming!.OffersScreenSize(size);
+                    }),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
@@ -393,6 +401,30 @@ public partial class App : Application
             ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed => Texts.Get("ScreenSaved"),
             ElevatedSetupOutcome.Cancelled => Texts.Get("SetupCancelled"),
             ElevatedSetupOutcome.VirtualDisplayFailed => Texts.Get("ScreenFailed"),
+            _ => Texts.Get("SetupFailed"),
+        };
+    }
+
+    private async Task<string> AllowScreenSizeAsync(ScreenSize size)
+    {
+        if (_streaming is null) return "";
+        // The step restarts the streaming host, which would cut off whoever is playing.
+        if (StreamConnections.PortOpen()) return Texts.Get("SizeStreaming");
+        var question = _streaming.GetVirtualDisplay().Enabled ? Texts.Get("SizeConfirm", size.Width, size.Height) : Texts.Get("ScreenConfirm");
+        if (!ConfirmAction(question)) return Texts.Get("NothingChanged");
+
+        var outcome = await _streaming.AddScreenSizeAsync(size, () => _streaming.RunElevatedSetupAsync());
+        _log?.LogInformation("Screen size {Size}: {Outcome}", size, outcome);
+        // Restarting the driver puts its screen on the desktop, also when something else then went wrong.
+        if (outcome != ElevatedSetupOutcome.Cancelled && !DisplayTopology.DeactivateVirtual())
+        {
+            _log?.LogWarning("Windows did not take the virtual screen off the desktop");
+        }
+        return outcome switch
+        {
+            ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed => Texts.Get("SizeSaved", size.Width, size.Height),
+            ElevatedSetupOutcome.Cancelled => Texts.Get("SetupCancelled"),
+            ElevatedSetupOutcome.VirtualDisplayFailed => Texts.Get("SizeFailed"),
             _ => Texts.Get("SetupFailed"),
         };
     }

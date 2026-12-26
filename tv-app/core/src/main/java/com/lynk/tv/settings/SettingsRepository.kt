@@ -44,6 +44,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
                 codec = VideoCodec.entries.firstOrNull { it.name == prefs[VIDEO_CODEC] } ?: VideoCodec.Hevc,
                 resolution = VideoResolution.entries.firstOrNull { it.name == prefs[VIDEO_RESOLUTION] } ?: VideoResolution.FullHd,
                 fps = VideoFps.entries.firstOrNull { it.name == prefs[VIDEO_FPS] } ?: VideoFps.Fps60,
+                useDeviceSize = prefs[VIDEO_RESOLUTION] == DEVICE_SIZE,
             )
         }
 
@@ -99,6 +100,11 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { prefs -> prefs[VIDEO_RESOLUTION] = resolution.name }
     }
 
+    /** The size of the device's own screen instead of one of the fixed ones. */
+    suspend fun chooseDeviceSize() {
+        store.edit { prefs -> prefs[VIDEO_RESOLUTION] = DEVICE_SIZE }
+    }
+
     suspend fun chooseFps(fps: VideoFps) {
         store.edit { prefs -> prefs[VIDEO_FPS] = fps.name }
     }
@@ -134,6 +140,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val QUALITY_CHOICE = intPreferencesKey("quality_mbps")
         val VIDEO_CODEC = stringPreferencesKey("video_codec")
         val VIDEO_FPS = stringPreferencesKey("video_fps")
+        const val DEVICE_SIZE = "Device"
         val VIDEO_RESOLUTION = stringPreferencesKey("video_resolution")
         val QUALITY_MEASURED = intPreferencesKey("quality_measured_mbps")
         val QUALITY_LINK = stringPreferencesKey("quality_measured_link")

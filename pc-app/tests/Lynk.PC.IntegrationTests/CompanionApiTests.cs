@@ -143,6 +143,24 @@ public class CompanionApiTests
     }
 
     [Fact]
+    public async Task A_phone_reports_its_screen_and_learns_whether_the_pc_has_that_size()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var credential = await new ApiFixture.TvSession(f).PairFullyAsync();
+        var device = f.Devices.List().Single().Id;
+        async Task<JsonElement> Status(string query) => await Json(await f.Http.SendAsync(f.Authed("/api/v1/host/status" + query, credential)));
+
+        Assert.False((await Status("?screen=2400x1080")).GetProperty("screenReady").GetBoolean());
+        Assert.Equal(new ScreenSize(2400, 1080), f.Screens.Of(device));
+        f.ScreenReady = true;
+        Assert.True((await Status("?screen=2400x1080")).GetProperty("screenReady").GetBoolean());
+
+        Assert.False((await Status("")).TryGetProperty("screenReady", out _));
+        Assert.False((await Status("?screen=1x1")).TryGetProperty("screenReady", out _));
+        Assert.Equal(new ScreenSize(2400, 1080), f.Screens.Of(device));
+    }
+
+    [Fact]
     public async Task Both_sides_compute_the_same_code_and_a_wrong_certificate_would_not()
     {
         await using var f = await ApiFixture.StartAsync();

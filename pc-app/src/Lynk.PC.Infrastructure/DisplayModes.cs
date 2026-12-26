@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Lynk.PC.Core;
 
 namespace Lynk.PC.Infrastructure;
 
@@ -12,6 +13,9 @@ public static class DisplayModes
 
     /// <summary>Height of the largest 16:9 size offered by the TV that the screen has, null when there is none or it cannot be read.</summary>
     public static int? MaxVideoHeight() => Largest(PrimaryScreenModes());
+
+    /// <summary>Whether the main screen itself can switch to this size.</summary>
+    public static bool Has(ScreenSize size) => PrimaryScreenModes().Contains((size.Width, size.Height));
 
     public static int? Largest(IEnumerable<(int Width, int Height)> modes)
     {

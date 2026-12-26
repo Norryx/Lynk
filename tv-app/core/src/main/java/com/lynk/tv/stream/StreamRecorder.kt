@@ -15,7 +15,7 @@ class StreamRecorder(private val sink: FileLogSink, private val now: () -> Insta
     fun start(enabled: Boolean, bitrateMbps: Int, link: LinkType, video: QualitySettings) {
         LynkStreamStats.listener = if (enabled) this else null
         LynkInputStats.drain() // Events from before this stream do not belong in it.
-        if (enabled) write("start requested_mbps=$bitrateMbps link=$link codec=${video.codec} resolution=${video.resolution} fps=${video.fps.value}")
+        if (enabled) write("start requested_mbps=$bitrateMbps link=$link codec=${video.codec} resolution=${video.size} fps=${video.fps.value}")
     }
 
     override fun onSample(

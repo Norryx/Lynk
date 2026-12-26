@@ -107,7 +107,7 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             // The stream screen follows the app. From Android 13 the system does that itself.
             .putString("list_languages", languageForStream())
-            .putString("list_resolution", video.resolution.moonlightValue)
+            .putString("list_resolution", video.size)
             .putString("video_format", video.codec.moonlightValue)
             .putString("list_fps", video.fps.value.toString())
             // A trial of "balanced" did not help and may still be stored; go back to the default.

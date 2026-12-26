@@ -9,7 +9,12 @@ using Lynk.PC.Infrastructure;
 namespace Lynk.PC.App;
 
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
-public sealed record DeviceItem(string Id, string Name, string PairedAt, string Details = "", bool IsEditing = false, string Type = "");
+public sealed record DeviceItem(string Id, string Name, string PairedAt, string Details = "", bool IsEditing = false, string Type = "",
+    ScreenSize? Wants = null)
+{
+    public string SizeOffer => Wants is { } size ? Texts.Get("SizeOffer", size.Width, size.Height) : "";
+    public bool HasSizeOffer => Wants is not null;
+}
 /// <summary>A sound device choice; a null device means Windows decides.</summary>
 public sealed record AudioOption(AudioDevice? Device, string Label);
 /// <summary><paramref name="Level"/> is "Ok", "Warning" or "Problem"; the window picks the symbol by it.</summary>
@@ -58,7 +63,9 @@ public sealed record MainViewModelServices(
     Func<System.Net.IPAddress, Task<int?>>? MeasureLatency = null,
     Func<AudioDevice?>? GetAudioOutput = null,
     Func<Task<IReadOnlyList<AudioDevice>>>? ListAudioDevices = null,
-    Func<AudioDevice?, Task<string>>? ApplyAudioOutput = null);
+    Func<AudioDevice?, Task<string>>? ApplyAudioOutput = null,
+    Func<string, ScreenSize?>? MissingScreenSize = null,
+    Func<ScreenSize, Task<string>>? AllowScreenSize = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -305,10 +312,24 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Devices.Add(new DeviceItem(d.Id, d.Name, Texts.Get("PairedAt", d.PairedAt.LocalDateTime.ToString("g")),
                 DescribeContact(d.Id, null), d.Id == _renamingId,
-                Texts.Get("DeviceType_" + d.Type)));
+                Texts.Get("DeviceType_" + d.Type), _s.MissingScreenSize?.Invoke(d.Id)));
         }
         HasNoDevices = Devices.Count == 0;
         _ = RefreshDeviceDetailsAsync();
+    }
+
+    [ObservableProperty] private string _sizeMessage = "";
+
+    /// <summary>Lets the PC stream in the exact size of a phone or tablet.</summary>
+    [RelayCommand]
+    private async Task AllowScreenSizeAsync(DeviceItem item)
+    {
+        if (_s.AllowScreenSize is null || item.Wants is not { } size) return;
+        SizeMessage = Texts.Get("Working");
+        var message = await _s.AllowScreenSize(size);
+        RefreshDevices();
+        await RefreshVirtualDisplayAsync();
+        SizeMessage = message;
     }
 
     private string DescribeContact(string id, int? latencyMs)

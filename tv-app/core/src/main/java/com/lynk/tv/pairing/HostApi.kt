@@ -30,6 +30,8 @@ data class HostStatusDto(
     val maxVideoHeight: Int? = null,
     /** The PC's owner lets a paired TV put it to sleep (contract 0.4.9). */
     val sleepAllowed: Boolean? = null,
+    /** Whether the PC can stream the size sent with the question, null when none was sent (contract 0.7.0). */
+    val screenReady: Boolean? = null,
 )
 
 @Serializable
@@ -107,8 +109,9 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
 
     suspend fun health(): ApiResult<HostStatusDto> = get(listOf("health"), null) { json.decodeFromString<HostStatusDto>(it) }
 
-    suspend fun hostStatus(credential: String): ApiResult<HostStatusDto> =
-        get(listOf("host", "status"), credential) { json.decodeFromString<HostStatusDto>(it) }
+    /** [screen] is the size of this device's own screen, for example 2400x1080; a TV sends none. */
+    suspend fun hostStatus(credential: String, screen: String? = null): ApiResult<HostStatusDto> =
+        get(listOf("host", "status"), credential, screen?.let { "screen" to it }) { json.decodeFromString<HostStatusDto>(it) }
 
     /** What to send to wake this PC later (contract 0.4.5). */
     suspend fun wake(credential: String): ApiResult<WakeDto> =
@@ -213,9 +216,11 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
             }
         }
 
-    private suspend fun <T> get(path: List<String>, credential: String?, parse: (String) -> T): ApiResult<T> =
+    private suspend fun <T> get(
+        path: List<String>, credential: String?, query: Pair<String, String>? = null, parse: (String) -> T,
+    ): ApiResult<T> =
         execute(
-            Request.Builder().url(urlOf(path)).apply {
+            Request.Builder().url(urlOf(path).newBuilder().apply { query?.let { addQueryParameter(it.first, it.second) } }.build()).apply {
                 if (credential != null) header("Authorization", "Bearer $credential")
             }.build(),
             client,

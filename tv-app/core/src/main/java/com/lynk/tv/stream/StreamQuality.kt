@@ -19,6 +19,16 @@ enum class VideoResolution(val moonlightValue: String, val height: Int) {
     fun within(maxHeight: Int?): VideoResolution = if (this in available(maxHeight)) this else available(maxHeight).last()
 }
 
+/** The size of the device's own screen, lying on its side. */
+data class ScreenSize(val width: Int, val height: Int) {
+    override fun toString() = "${width}x$height"
+
+    companion object {
+        /** Video needs even numbers, and a phone reports its screen standing up. */
+        fun of(a: Int, b: Int) = ScreenSize(maxOf(a, b) / 2 * 2, minOf(a, b) / 2 * 2)
+    }
+}
+
 enum class VideoFps(val value: Int) {
     Fps30(30), Fps60(60), Fps90(90), Fps100(100), Fps120(120);
 
@@ -43,7 +53,14 @@ data class QualitySettings(
     val codec: VideoCodec = VideoCodec.Hevc,
     val resolution: VideoResolution = VideoResolution.FullHd,
     val fps: VideoFps = VideoFps.Fps60,
-)
+    /** The user wants the picture in the size of the device's own screen; [resolution] is used while the PC lacks it. */
+    val useDeviceSize: Boolean = false,
+    /** Set only for a stream that really uses it. */
+    val deviceSize: ScreenSize? = null,
+) {
+    /** What the stream asks for, as the Moonlight module reads it. */
+    val size: String get() = deviceSize?.toString() ?: resolution.moonlightValue
+}
 
 object StreamQuality {
     val PRESETS = listOf(10, 20, 30, 40, 50, 60)

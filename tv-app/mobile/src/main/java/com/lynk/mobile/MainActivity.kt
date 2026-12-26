@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
                 onBitrate = viewModel::chooseQuality,
                 onCodec = viewModel::chooseCodec,
                 onResolution = viewModel::chooseResolution,
+                onDeviceSize = viewModel::chooseDeviceSize,
                 onFps = viewModel::chooseFps,
                 onCheckAgain = viewModel::checkNetwork,
                 onRecord = viewModel::setRecordStream,

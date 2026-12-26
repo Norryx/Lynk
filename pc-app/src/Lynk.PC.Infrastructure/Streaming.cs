@@ -29,7 +29,8 @@ public sealed record StreamingState(
     string? VirtualDisplayId = null,
     string? AudioOutputId = null,
     string? AudioOutputName = null,
-    string? AudioAppliedId = null);
+    string? AudioAppliedId = null,
+    List<string>? ScreenSizes = null);
 
 public sealed class StreamingStateStore(string path)
 {

@@ -22,7 +22,8 @@ public sealed record HostStatusDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SunshineReady,
     string? ActiveSessionId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxVideoHeight = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SleepAllowed = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SleepAllowed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ScreenReady = null);
 
 public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash, string? DeviceType = null);
 public sealed record PairingRevealDto(string? TvNonce);
@@ -50,7 +51,8 @@ public sealed record CompanionApiOptions(
     Func<int?>? MaxVideoHeight = null,
     PcSleep? Sleep = null,
     DeviceActivity? Activity = null,
-    StreamGate? Gate = null);
+    StreamGate? Gate = null,
+    Func<string, ScreenSize, bool>? ReportScreen = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -148,8 +150,14 @@ public static class CompanionApi
             return await next(ctx);
         });
 
-        authed.MapGet("/host/status", () => Results.Json(
-            Status() with { MaxVideoHeight = o.MaxVideoHeight?.Invoke(), SleepAllowed = o.Sleep?.Allowed }));
+        // A phone or tablet adds the size of its own screen and learns whether the PC can stream exactly that.
+        authed.MapGet("/host/status", (HttpContext ctx, string? screen) => Results.Json(
+            Status() with
+            {
+                MaxVideoHeight = o.MaxVideoHeight?.Invoke(),
+                SleepAllowed = o.Sleep?.Allowed,
+                ScreenReady = ScreenSize.TryParse(screen, out var size) ? o.ReportScreen?.Invoke(CallerId(ctx), size) : null,
+            }));
 
         // No body: there is nothing to choose. The permission is set on the PC only.
         authed.MapPost("/host/sleep", () => (o.Sleep?.Request() ?? SleepOutcome.NotAllowed) switch

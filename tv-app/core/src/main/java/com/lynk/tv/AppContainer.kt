@@ -12,6 +12,8 @@ import com.lynk.tv.pairing.PairedHostStore
 import com.lynk.tv.readiness.DecoderCandidate
 import com.lynk.tv.readiness.deviceDecoders
 import com.lynk.tv.ui.connectedGamepad
+import com.lynk.tv.stream.ScreenSize
+import com.lynk.tv.stream.deviceScreenSize
 import com.lynk.tv.stream.screenRefreshHz
 import com.lynk.tv.settings.SettingsRepository
 import com.lynk.tv.stream.LinkType
@@ -39,6 +41,9 @@ class AppContainer(context: Context, val app: AppInfo) {
     val decoders: () -> List<DecoderCandidate> = ::deviceDecoders
     val gamepad: () -> String? = ::connectedGamepad
     val screenHz: () -> Int? = { screenRefreshHz(context.applicationContext) }
+
+    /** Null on a TV: its screen is one of the sizes offered anyway. */
+    val screenSize: () -> ScreenSize? = { if (app.deviceType == "tv") null else deviceScreenSize(context.applicationContext) }
     val streams = StreamCoordinator(streamEngine, PairedHostCertificates(pairedHost)) { api -> StreamSetup(api, streamEngine) }
 
     init {

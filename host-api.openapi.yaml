@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.6.0
+  version: 0.7.0
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -122,6 +122,7 @@ components:
         activeSessionId: { type: [string, "null"] }
         maxVideoHeight: { type: integer, enum: [1080, 1440, 2160], description: "Only on `GET /host/status`: the largest 16:9 picture the PC screen can switch to. The TV does not offer larger ones. Absent when the PC cannot tell. Added in 0.4.8." }
         sleepAllowed: { type: boolean, description: "Only on `GET /host/status`: whether the PC's owner lets a TV put it to sleep. Added in 0.4.9." }
+        screenReady: { type: boolean, description: "Only on `GET /host/status` with a valid `screen`: whether the PC can stream exactly that size. Added in 0.7.0." }
     Game:
       type: object
       required: [id, title, launchable]
@@ -334,6 +335,14 @@ paths:
   /host/status:
     get:
       summary: Read host and Sunshine status (authenticated)
+      parameters:
+        - name: screen
+          in: query
+          required: false
+          description: >
+            Size of the caller's own screen lying on its side, for example 2400x1080. The PC remembers it to offer its
+            owner that size, and answers with `screenReady`. An implausible or odd size is ignored. Added in 0.7.0.
+          schema: { type: string, pattern: "^[0-9]{4}x[0-9]{3,4}$" }
       responses:
         "200":
           description: Current host status

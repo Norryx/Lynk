@@ -150,4 +150,6 @@
     <string name="home_pc">Počítač</string>
     <string name="stream_continue">Pokračovat ve hře</string>
     <string name="open_settings">Kvalita obrazu</string>
+    <string name="quality_device_size">Toto zařízení (%1$s)</string>
+    <string name="quality_device_size_locked">Zařízení umí hrát ve vlastní velikosti %1$s, bez pruhů kolem obrazu. Povolte ji na počítači: v Lynku otevřete Zařízení a napájení.</string>
 </resources>
