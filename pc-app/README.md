@@ -59,7 +59,7 @@ The app is a per-user WPF window with a tray icon. It serves the companion API o
 powershell -File installer\build.ps1 -Version 0.1.1
 ```
 
-Add `-TvApk <signed release APK>` to include the TV app, which "Add device" then installs on an Android TV over network debugging. Without it the user picks the APK. Google's adb is not shipped (its licence forbids passing it on): Lynk uses one already on the PC or downloads it from Google after the user agrees.
+Add `-TvApk` and `-MobileApk` with signed release APKs to include the Android apps; "Add device" then installs the one that fits the device over network debugging. Without them the user picks the APK. Google's adb is not shipped (its licence forbids passing it on): Lynk uses one already on the PC or downloads it from Google after the user agrees.
 
 Writes a self-contained publish folder, a zip and an MSI to `installer/out` (git-ignored). The MSI is per machine (WiX 5, pinned as a local tool in `dotnet-tools.json`): it installs to `Program Files\Lynk`, adds a Start menu shortcut and a Windows Firewall rule for TCP 47600 (Private profile, local subnet), and upgrades older versions in place. It does not install Sunshine; the app does that with the user's consent. The MSI and exe are not code-signed yet, so Windows SmartScreen will warn. The install and uninstall of the MSI were not exercised on a clean PC.
 

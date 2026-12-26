@@ -141,8 +141,10 @@ public partial class App : Application
                 () => _streaming.GetAudioOutput(), () => _streaming.ListAudioDevicesAsync(), ApplyAudioOutputAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services)
             {
-                AddDevice = new AddDeviceViewModel(_paths.Root, System.IO.Path.Combine(AppContext.BaseDirectory, "tv", "lynk-tv.apk"),
-                    PickTvApk, ConfirmAction,
+                AddDevice = new AddDeviceViewModel(_paths.Root, new AndroidApps(
+                        System.IO.Path.Combine(AppContext.BaseDirectory, "android", "lynk-tv.apk"),
+                        System.IO.Path.Combine(AppContext.BaseDirectory, "android", "lynk-mobile.apk")),
+                    PickApk, ConfirmAction,
                     address => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })),
             };
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() =>
@@ -491,7 +493,7 @@ public partial class App : Application
     private static bool ConfirmAction(string question) =>
         MessageBox.Show(question, "Lynk", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
-    private static string? PickTvApk()
+    private static string? PickApk()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Android (*.apk)|*.apk", CheckFileExists = true };
         return dialog.ShowDialog() == true ? dialog.FileName : null;

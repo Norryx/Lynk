@@ -231,7 +231,7 @@
                             </StackPanel>
 
                             <StackPanel Visibility="{Binding NeedsApk, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
-                                <TextBlock Text="{l:T AddNoApk}" TextWrapping="Wrap" />
+                                <TextBlock Text="{l:T AddResult_NoApkHint}" TextWrapping="Wrap" />
                                 <Button Content="{l:T AddChooseApk}" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"
                                         Command="{Binding ChooseApkCommand}" />
                             </StackPanel>

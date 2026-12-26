@@ -18,23 +18,27 @@ public enum TvInstallResult
     PairingFailed,
     CannotConnect,
     NotApproved,
-    NotATv,
+    NotSupported,
+    NoTvApp,
+    NoPhoneApp,
     DifferentSignature,
     NewerAlreadyInstalled,
     NoSpace,
     Failed,
 }
 
+/// <summary>The two Android apps. A file may be missing; that only matters when the device needs it.</summary>
+public sealed record AndroidApps(string Tv, string Phone);
+
 public sealed record TvInstallOutcome(TvInstallResult Result, string Detail = "");
 
 /// <summary>
-/// Installs the TV app over Android's network debugging, which the owner of the TV has to switch on
-/// and approve there. Nothing is ever uninstalled from the TV.
+/// Installs the Lynk app that belongs on a TV, a phone or a tablet over Android's network debugging, which the
+/// owner of the device has to switch on and approve there. Nothing is ever uninstalled from it.
 /// </summary>
 public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     public const int LegacyPort = 5555;
-    private const string Package = "com.lynk.tv";
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
 
@@ -52,13 +56,12 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
         return found;
     }
 
-    public async Task<TvInstallOutcome> InstallAsync(string address, string? code, string apkPath,
+    public async Task<TvInstallOutcome> InstallAsync(string address, string? code, AndroidApps apps,
         IProgress<string>? progress = null, CancellationToken ct = default)
     {
         if (!TryParseAddress(address, out var ip, out var port)) return new(TvInstallResult.InvalidAddress);
         code = code?.Trim() ?? "";
         if (code.Length > 0 && !CodePattern().IsMatch(code)) return new(TvInstallResult.InvalidCode);
-        if (!File.Exists(apkPath)) return new(TvInstallResult.Failed, apkPath);
 
         var services = ParseServices((await adb.RunAsync(["mdns", "services"], Short, ct).ConfigureAwait(false)).Output);
         var known = services.FirstOrDefault(c => c.Address == ip);
@@ -86,8 +89,13 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
         {
             var features = await adb.RunAsync(["-s", serial, "shell", "pm", "list", "features"], Short, ct).ConfigureAwait(false);
             if (features.ExitCode != 0) return new(TvInstallResult.CannotConnect, features.Output.Trim());
-            if (!features.Output.Contains("android.software.leanback", StringComparison.Ordinal))
-                return new(TvInstallResult.NotATv);
+            var tv = features.Output.Contains("android.software.leanback", StringComparison.Ordinal);
+            // Watches and cars answer to adb too, and neither app is for them.
+            if (!tv && (features.Output.Contains("android.hardware.type.", StringComparison.Ordinal)
+                || !features.Output.Contains("android.hardware.touchscreen", StringComparison.Ordinal)))
+                return new(TvInstallResult.NotSupported);
+            var (apkPath, package) = tv ? (apps.Tv, "com.lynk.tv") : (apps.Phone, "com.lynk.mobile");
+            if (!File.Exists(apkPath)) return new(tv ? TvInstallResult.NoTvApp : TvInstallResult.NoPhoneApp);
 
             progress?.Report("installing");
             var install = await adb.RunAsync(["-s", serial, "install", "-r", apkPath], TimeSpan.FromMinutes(5), ct)
@@ -96,7 +104,7 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
                 return new(Classify(install.Output), install.Output.Trim());
 
             progress?.Report("starting");
-            var start = await adb.RunAsync(["-s", serial, "shell", "am", "start", "-n", $"{Package}/.MainActivity"], Short, ct)
+            var start = await adb.RunAsync(["-s", serial, "shell", "am", "start", "-n", $"{package}/.MainActivity"], Short, ct)
                 .ConfigureAwait(false);
             return start.ExitCode == 0 && !start.Output.Contains("Error", StringComparison.Ordinal)
                 ? new(TvInstallResult.Installed)

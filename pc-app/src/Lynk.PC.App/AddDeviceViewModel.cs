@@ -10,15 +10,16 @@ namespace Lynk.PC.App;
 
 public sealed record FoundTv(string Address, string Label);
 
-/// <summary>"Add a device": find a TV on the network and put the Lynk TV app on it.</summary>
+/// <summary>"Add a device": find an Android TV, phone or tablet on the network and put Lynk on it.</summary>
 public sealed partial class AddDeviceViewModel(
     string lynkRoot,
-    string bundledApk,
+    AndroidApps bundled,
     Func<string?> pickApk,
     Func<string, bool> confirm,
     Action<string> openLink) : ObservableObject
 {
-    private string _apk = bundledApk;
+    private AndroidApps _apps = bundled;
+    private bool _missingIsTv;
 
     public ObservableCollection<FoundTv> Found { get; } = [];
     [ObservableProperty] private bool _isOpen;
@@ -44,7 +45,6 @@ public sealed partial class AddDeviceViewModel(
         IsOpen = !IsOpen;
         if (!IsOpen) return;
         NeedsTools = AdbTool.Find(lynkRoot) is null;
-        NeedsApk = !File.Exists(_apk);
         if (!NeedsTools) await SearchAsync();
     }
 
@@ -89,29 +89,28 @@ public sealed partial class AddDeviceViewModel(
     private void ChooseApk()
     {
         if (pickApk() is not { } chosen) return;
-        _apk = chosen;
+        _apps = _missingIsTv ? _apps with { Tv = chosen } : _apps with { Phone = chosen };
         NeedsApk = false;
+        Message = "";
     }
 
     [RelayCommand]
     private async Task InstallAsync()
     {
         if (IsBusy || Installer() is not { } installer) return;
-        if (!File.Exists(_apk))
-        {
-            NeedsApk = true;
-            Message = Texts.Get("AddNoApk");
-            return;
-        }
         await RunAsync(async () =>
         {
             var progress = new Progress<string>(step => Message = Texts.Get("AddStep_" + step));
-            var outcome = await installer.InstallAsync(Address, Code, _apk, progress);
+            var outcome = await installer.InstallAsync(Address, Code, _apps, progress);
             // Progress reports are posted, so let them arrive before the result replaces them.
             await Task.Yield();
             Message = Texts.Get("AddResult_" + outcome.Result);
             if (outcome.Detail.Length > 0) Message += Environment.NewLine + outcome.Detail;
-            if (outcome.Result is TvInstallResult.Installed or TvInstallResult.InstalledNotStarted) Code = "";
+            // Which app is missing is known only now, once the device has said what it is.
+            NeedsApk = outcome.Result is TvInstallResult.NoTvApp or TvInstallResult.NoPhoneApp;
+            _missingIsTv = outcome.Result == TvInstallResult.NoTvApp;
+            // The device accepts a code once, so a used one must not be sent again.
+            if (NeedsApk || outcome.Result is TvInstallResult.Installed or TvInstallResult.InstalledNotStarted) Code = "";
         });
     }
 

@@ -7,7 +7,14 @@ public sealed class TvInstallerTests : IDisposable
 {
     private readonly string _apk = Path.GetTempFileName();
 
-    public void Dispose() => File.Delete(_apk);
+    private readonly string _phoneApk = Path.GetTempFileName();
+    private AndroidApps Apps => new(_apk, _phoneApk);
+
+    public void Dispose()
+    {
+        File.Delete(_apk);
+        File.Delete(_phoneApk);
+    }
 
     private sealed class FakeAdb : IAdbRunner
     {
@@ -44,7 +51,7 @@ public sealed class TvInstallerTests : IDisposable
     {
         var adb = new FakeAdb();
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
 
         Assert.Equal(TvInstallResult.Installed, outcome.Result);
         Assert.Contains($"-s 192.168.1.20:5555 install -r {_apk}", adb.Calls);
@@ -61,7 +68,7 @@ public sealed class TvInstallerTests : IDisposable
             Services = "adb-X\t_adb-tls-pairing._tcp\t192.168.1.20:40001\nadb-X\t_adb-tls-connect._tcp\t192.168.1.20:40002",
         };
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", "123456", _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", "123456", Apps);
 
         Assert.Equal(TvInstallResult.Installed, outcome.Result);
         Assert.Contains("pair 192.168.1.20:40001 123456", adb.Calls);
@@ -71,7 +78,7 @@ public sealed class TvInstallerTests : IDisposable
     [Fact]
     public async Task A_code_without_a_known_pairing_port_asks_for_it()
     {
-        var outcome = await Installer(new FakeAdb()).InstallAsync("192.168.1.20", "123456", _apk);
+        var outcome = await Installer(new FakeAdb()).InstallAsync("192.168.1.20", "123456", Apps);
 
         Assert.Equal(TvInstallResult.PairingPortNeeded, outcome.Result);
     }
@@ -83,7 +90,7 @@ public sealed class TvInstallerTests : IDisposable
         adb.States.Enqueue("error: device unauthorized.");
         adb.States.Enqueue("device");
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
 
         Assert.Equal(TvInstallResult.Installed, outcome.Result);
     }
@@ -94,7 +101,7 @@ public sealed class TvInstallerTests : IDisposable
         var adb = new FakeAdb { Connect = "failed to authenticate to 192.168.1.20:5555" };
         for (var i = 0; i < 3; i++) adb.States.Enqueue("error: device unauthorized.");
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
 
         Assert.Equal(TvInstallResult.NotApproved, outcome.Result);
         Assert.DoesNotContain(adb.Calls, c => c.Contains(" install "));
@@ -106,19 +113,47 @@ public sealed class TvInstallerTests : IDisposable
         var adb = new FakeAdb { Connect = "cannot connect to 192.168.1.20:5555: refused" };
         adb.States.Enqueue("error: device not found");
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
 
         Assert.Equal(TvInstallResult.CannotConnect, outcome.Result);
     }
 
     [Fact]
-    public async Task A_phone_is_left_alone()
+    public async Task A_phone_gets_the_app_for_phones()
     {
-        var adb = new FakeAdb { Features = "feature:android.hardware.telephony" };
+        var adb = new FakeAdb { Features = "feature:android.hardware.touchscreen" };
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
 
-        Assert.Equal(TvInstallResult.NotATv, outcome.Result);
+        Assert.Equal(TvInstallResult.Installed, outcome.Result);
+        Assert.Contains($"-s 192.168.1.20:5555 install -r {_phoneApk}", adb.Calls);
+        Assert.Contains(adb.Calls, c => c.EndsWith("am start -n com.lynk.mobile/.MainActivity"));
+    }
+
+    [Theory]
+    [InlineData("feature:android.hardware.touchscreen\nfeature:android.hardware.type.watch")]
+    [InlineData("feature:android.hardware.type.automotive")]
+    [InlineData("feature:android.hardware.wifi")]
+    public async Task Another_kind_of_device_is_left_alone(string features)
+    {
+        var adb = new FakeAdb { Features = features };
+
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
+
+        Assert.Equal(TvInstallResult.NotSupported, outcome.Result);
+        Assert.DoesNotContain(adb.Calls, c => c.Contains(" install "));
+    }
+
+    [Theory]
+    [InlineData("feature:android.software.leanback", TvInstallResult.NoTvApp)]
+    [InlineData("feature:android.hardware.touchscreen", TvInstallResult.NoPhoneApp)]
+    public async Task A_missing_app_is_named_by_the_device_that_needs_it(string features, TvInstallResult expected)
+    {
+        var adb = new FakeAdb { Features = features };
+
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, new AndroidApps("no-tv.apk", "no-phone.apk"));
+
+        Assert.Equal(expected, outcome.Result);
         Assert.DoesNotContain(adb.Calls, c => c.Contains(" install "));
     }
 
@@ -131,7 +166,7 @@ public sealed class TvInstallerTests : IDisposable
     {
         var adb = new FakeAdb { Install = new(1, output) };
 
-        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, _apk);
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
 
         Assert.Equal(expected, outcome.Result);
     }
@@ -146,7 +181,7 @@ public sealed class TvInstallerTests : IDisposable
     {
         var adb = new FakeAdb();
 
-        var outcome = await Installer(adb).InstallAsync(address, null, _apk);
+        var outcome = await Installer(adb).InstallAsync(address, null, Apps);
 
         Assert.Equal(TvInstallResult.InvalidAddress, outcome.Result);
         Assert.Empty(adb.Calls);

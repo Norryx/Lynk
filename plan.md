@@ -366,7 +366,7 @@ Exit criteria:
 - Optional post-session sleep/shutdown.
 - 4K/60 FPS profiles.
 - Remote streaming only as a separate security/networking project.
-- Android phones and tablets, later Tizen: proposal in [docs/more-devices-plan.md](docs/more-devices-plan.md).
+- Android phones and tablets (built, not yet tried on a real device), later Tizen (proposal): [docs/more-devices-plan.md](docs/more-devices-plan.md).
 
 The screen mockups are broken into work slices for phases 4 to 6 in [docs/ui-phases.md](docs/ui-phases.md).
 
@@ -379,7 +379,7 @@ Do not build yet:
 - universal automatic game discovery;
 - custom virtual gamepad driver without evidence it is needed;
 - achievements, social features or statistics;
-- phone/web clients.
+- web clients (Android phones and tablets were added on 2026-12-26).
 
 ## 14. Risks and mitigations
 

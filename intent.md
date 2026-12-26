@@ -106,7 +106,7 @@ The MVP is successful when a user can:
 - Universal automatic game detection across every launcher.
 - Custom virtual gamepad drivers unless the existing Moonlight/Sunshine input path proves insufficient.
 - Social features, achievements, friends, chat or game statistics.
-- Mobile phone clients or browser clients.
+- Browser clients. (Android phones and tablets were added after the MVP.)
 
 ## 8. Product promises and constraints
 
