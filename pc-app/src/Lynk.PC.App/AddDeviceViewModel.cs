@@ -109,8 +109,13 @@ public sealed partial class AddDeviceViewModel(
             // Which app is missing is known only now, once the device has said what it is.
             NeedsApk = outcome.Result is TvInstallResult.NoTvApp or TvInstallResult.NoPhoneApp;
             _missingIsTv = outcome.Result == TvInstallResult.NoTvApp;
-            // The device accepts a code once, so a used one must not be sent again.
-            if (NeedsApk || outcome.Result is TvInstallResult.Installed or TvInstallResult.InstalledNotStarted) Code = "";
+            // The device accepts a code once and its port only pairs, so neither may be sent again after pairing.
+            if (Code.Length > 0 && outcome.Result is not (TvInstallResult.InvalidAddress or TvInstallResult.InvalidCode
+                or TvInstallResult.PairingPortNeeded or TvInstallResult.PairingFailed))
+            {
+                Code = "";
+                Address = Address.Split(':')[0].Trim();
+            }
         });
     }
 

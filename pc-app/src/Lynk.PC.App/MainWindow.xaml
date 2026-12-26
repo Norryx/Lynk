@@ -230,26 +230,59 @@
                                 </StackPanel>
                             </StackPanel>
 
+                            <HeaderedContentControl Style="{StaticResource Step}" Tag="1" Header="{l:T AddHow1Title}">
+                                <TextBlock Text="{l:T AddHow1Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource Step}" Tag="2" Header="{l:T AddHow2Title}">
+                                <TextBlock Text="{l:T AddHow2Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource Step}" Tag="3" Header="{l:T AddHow3Title}">
+                                <TextBlock Text="{l:T AddHow3Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource Step}" Tag="4" Header="{l:T AddHow4Title}">
+                                <StackPanel>
+                                    <TextBlock Text="{l:T AddHow4Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="{l:T AddAddress}" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MaxLength="21" Padding="6,5" FontSize="16"
+                                                     Width="220" AutomationProperties.Name="{l:T AddAddress}" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="{l:T AddCode}" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" MaxLength="6" Padding="6,5" FontSize="16"
+                                                     Width="180" AutomationProperties.Name="{l:T AddCode}" />
+                                        </StackPanel>
+                                        <Button Content="{l:T AddSearch}" Padding="12,4" VerticalAlignment="Bottom" Command="{Binding SearchCommand}" />
+                                    </WrapPanel>
+                                    <ListBox ItemsSource="{Binding Found}" SelectedItem="{Binding Selected}" DisplayMemberPath="Label"
+                                             Margin="0,8,0,0" MaxHeight="140" AutomationProperties.Name="{l:T AddFound}">
+                                        <ListBox.Style>
+                                            <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                                                <Style.Triggers>
+                                                    <Trigger Property="HasItems" Value="False">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ListBox.Style>
+                                    </ListBox>
+                                    <TextBlock Text="{l:T AddHow4Older}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+                            <HeaderedContentControl Style="{StaticResource Step}" Tag="5" Header="{l:T AddHow5Title}">
+                                <StackPanel>
+                                    <TextBlock Text="{l:T AddHow5Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                                    <Button Content="{l:T AddInstall}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
+                                            Margin="0,8,0,0" Command="{Binding InstallCommand}" />
+                                </StackPanel>
+                            </HeaderedContentControl>
+
                             <StackPanel Visibility="{Binding NeedsApk, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
                                 <TextBlock Text="{l:T AddResult_NoApkHint}" TextWrapping="Wrap" />
                                 <Button Content="{l:T AddChooseApk}" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"
                                         Command="{Binding ChooseApkCommand}" />
                             </StackPanel>
-
-                            <ListBox ItemsSource="{Binding Found}" SelectedItem="{Binding Selected}" DisplayMemberPath="Label"
-                                     Margin="0,12,0,0" MaxHeight="140" AutomationProperties.Name="{l:T AddFound}" />
-                            <Button Content="{l:T AddSearch}" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"
-                                    Command="{Binding SearchCommand}" />
-
-                            <TextBlock Text="{l:T AddAddress}" Margin="0,12,0,4" />
-                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MaxLength="21" Padding="4,3"
-                                     Width="260" HorizontalAlignment="Left" AutomationProperties.Name="{l:T AddAddress}" />
-                            <TextBlock Text="{l:T AddCode}" Margin="0,12,0,4" TextWrapping="Wrap" />
-                            <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" MaxLength="6" Padding="4,3"
-                                     Width="260" HorizontalAlignment="Left" AutomationProperties.Name="{l:T AddCode}" />
-
-                            <Button Content="{l:T AddInstall}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
-                                    Margin="0,16,0,0" Command="{Binding InstallCommand}" />
                             <ProgressBar IsIndeterminate="True" Height="4" Margin="0,12,0,0"
                                          Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
                             <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,8,0,0"

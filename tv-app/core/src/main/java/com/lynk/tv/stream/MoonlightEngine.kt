@@ -116,6 +116,9 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
             .putBoolean("checkbox_mouse_emulation", false)
             .putBoolean("checkbox_enable_perf_overlay", statsOverlay)
             .putBoolean("checkbox_show_onscreen_controls", touchControls)
+            // The phone itself never vibrates for the game, it only costs battery. A gamepad still rumbles with its own motors.
+            .putBoolean("checkbox_vibrate_osc", false)
+            .putBoolean("checkbox_vibrate_fallback", false)
             .putInt("seekbar_bitrate_kbps", bitrateMbps * 1000)
             .apply()
         return Intent(context, Game::class.java).apply {
