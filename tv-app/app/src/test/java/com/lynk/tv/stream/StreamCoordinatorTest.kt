@@ -21,7 +21,7 @@ class StreamCoordinatorTest {
     private val engine = FakeEngine()
     private val certs = MemoryCertificates()
     private val api = HostApi(HostTls.client(PinTrustManager(pc.fingerprint)), HostApi.baseUrl("127.0.0.1", pc.port))
-    private val coordinator = StreamCoordinator(engine, certs, log = { _, _ -> }, closingPollMs = 1) { StreamSetup(it, engine, pin = { "1234" }, timeoutMs = 10_000) }
+    private val coordinator = StreamCoordinator(engine, certs, log = { _, _ -> }, closingPollMs = 1, hostRetryDelaysMs = listOf(1, 1)) { StreamSetup(it, engine, pin = { "1234" }, timeoutMs = 10_000) }
     private val doom = GameDto("g1", "Doom Eternal")
     private val desktopAndDoom = hostWith(StreamApp(3, "Desktop", false), StreamApp(7, "Doom Eternal", true))
 
@@ -135,6 +135,26 @@ class StreamCoordinatorTest {
         engine.hostResults = mutableListOf(EngineHostResult.Unreachable)
 
         assertEquals(LaunchUi.Problem("Doom Eternal", LaunchProblem.Unreachable), launch().last())
+    }
+
+    @Test
+    fun a_host_that_answers_after_a_short_silence_is_not_a_problem() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        engine.hostResults = mutableListOf(EngineHostResult.Unreachable, EngineHostResult.Unreachable, EngineHostResult.Ok(desktopAndDoom))
+
+        val last = launch().last()
+
+        assertTrue(last is LaunchUi.Streaming)
+        assertEquals(3, engine.calls.count { it.startsWith("host:") })
+    }
+
+    @Test
+    fun a_silent_host_is_asked_a_limited_number_of_times() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        engine.hostResults = mutableListOf(EngineHostResult.Unreachable)
+
+        assertEquals(LaunchUi.Problem("Doom Eternal", LaunchProblem.Unreachable), launch().last())
+        assertEquals(3, engine.calls.count { it.startsWith("host:") }) // the first try and the two pauses of the test
     }
 
     @Test

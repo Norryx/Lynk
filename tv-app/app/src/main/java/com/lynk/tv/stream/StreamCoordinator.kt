@@ -23,6 +23,8 @@ class StreamCoordinator(
     private val certificates: StreamCertificateStore,
     private val log: (String, Map<String, Any?>) -> Unit = { message, fields -> AppLog.w("stream", message, fields) },
     private val closingPollMs: Long = 1_000,
+    /** Pauses before each new try when the streaming host does not answer. A host that was just restarted needs seconds. */
+    private val hostRetryDelaysMs: List<Long> = listOf(1_000, 2_000, 4_000),
     private val setupFor: (HostApi) -> StreamSetup,
 ) {
     private companion object {
@@ -53,6 +55,7 @@ class StreamCoordinator(
         emit(LaunchUi.Starting(game.title))
 
         var retriedSetup = false
+        var unanswered = 0
         while (true) {
             val certificate = when (val setup = ensureSetup(api, credential, address)) {
                 is SetupResult.Done -> setup.certificate
@@ -67,7 +70,14 @@ class StreamCoordinator(
                     }
                     return@flow emit(resolved)
                 }
-                EngineHostResult.Unreachable -> return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.Unreachable))
+                EngineHostResult.Unreachable -> {
+                    // The streaming host drops its connections for a few seconds when it restarts. Try again with growing
+                    // pauses before telling the user the PC cannot be reached.
+                    val pause = hostRetryDelaysMs.getOrNull(unanswered++)
+                        ?: return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.Unreachable))
+                    log("Streaming host did not answer, trying again", mapOf("attempt" to unanswered, "pauseMs" to pause))
+                    delay(pause)
+                }
                 EngineHostResult.Failed -> return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.Failed))
                 EngineHostResult.NotPaired -> {
                     // The host forgot this TV (unpaired on the PC). Pair again once from a clean identity.
