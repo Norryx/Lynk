@@ -53,6 +53,14 @@ dotnet run --project src/Lynk.PC.App
 
 The app is a per-user WPF window with a tray icon. It serves the companion API over HTTPS on port 47600, restricted to private-network clients. The Windows firewall needs an inbound rule for TCP 47600 (Private profile, local subnet) or the TV cannot connect. Settings, logs and diagnostics bundles are under `%LOCALAPPDATA%\Lynk`. Settings are written atomically with a `.bak` fallback and contain no secrets.
 
+## Release packaging
+
+```text
+powershell -File installer\build.ps1 -Version 0.1.1
+```
+
+Writes a self-contained publish folder, a zip and an MSI to `installer/out` (git-ignored). The MSI is per machine (WiX 5, pinned as a local tool in `dotnet-tools.json`): it installs to `Program Files\Lynk`, adds a Start menu shortcut and a Windows Firewall rule for TCP 47600 (Private profile, local subnet), and upgrades older versions in place. It does not install Sunshine; the app does that with the user's consent. The MSI and exe are not code-signed yet, so Windows SmartScreen will warn. The install and uninstall of the MSI were not exercised on a clean PC.
+
 ## Initial build target
 
 .NET 10 LTS, C#, WPF, MVVM. Keep game launching in the interactive user session. Do not create a Windows Service until a specific privileged/background requirement is proven.

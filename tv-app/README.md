@@ -47,6 +47,14 @@ Tests: pairing runs against a fake PC over real HTTPS (JDK `HttpsServer` plus ok
 
 Needs JDK 17 and Android SDK platform 37 (the Compose BOM is pinned to 2026.09.00 because newer ones need platform 37.1). `minSdk` is 24 because `tv-material` (23) and DataStore (24) require it; upstream Moonlight uses 21, so the fork must raise it. Focus tests run on Robolectric; a physical TV is still required for real validation.
 
+## Release build
+
+```text
+./gradlew :app:assembleRelease -PlynkVersionCode=2
+```
+
+Signed when `tv-app/keystore.properties` (storeFile, storePassword, keyAlias, keyPassword; git-ignored) or the environment variables `LYNK_KEYSTORE`, `LYNK_KEYSTORE_PASSWORD`, `LYNK_KEY_ALIAS`, `LYNK_KEY_PASSWORD` exist, otherwise the APK is unsigned. Minification stays off: Moonlight's native and reflective code was not proven safe under R8. Raise `versionCode` with every release or the TV refuses to update in place.
+
 ## Moonlight module
 
 `tv-app/moonlight/` is upstream `moonlight-stream/moonlight-android` (GPL-3.0, `moonlight/LICENSE.txt` kept) used as an Android library module. Its native sources are unchanged; the few Java changes are marked "Lynk". `nvstream`, the JNI core and the `Game` stream activity are used, and the Lynk shell starts `Game` through its intent extras. Only `moonlight/build.gradle` is patched, and the app manifest removes the module's launcher entry.
