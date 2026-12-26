@@ -24,7 +24,7 @@ public sealed record HostStatusDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxVideoHeight = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SleepAllowed = null);
 
-public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash);
+public sealed record PairingStartDto(string? DeviceName, string? Commit, string? ClaimSecretHash, string? DeviceType = null);
 public sealed record PairingRevealDto(string? TvNonce);
 public sealed record PairingClaimDto(string? ClaimSecret);
 public sealed record StreamPairingDto(string? Pin);
@@ -112,7 +112,7 @@ public static class CompanionApi
         pairing.MapPost("", (PairingStartDto body, HttpContext ctx) =>
         {
             var remote = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            var (started, error) = o.Pairing.Start(body.DeviceName, body.Commit, body.ClaimSecretHash, remote);
+            var (started, error) = o.Pairing.Start(body.DeviceName, body.Commit, body.ClaimSecretHash, remote, body.DeviceType);
             if (started is null) return Failure(error!.Value);
             return Results.Json(
                 new { challengeId = started.ChallengeId, pcNonce = started.PcNonceHex, expiresAt = started.ExpiresAt },

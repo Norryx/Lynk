@@ -191,6 +191,7 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     suspend fun startPairing(deviceName: String, commit: String, claimSecretHash: String): ApiResult<StartResponse> =
         post(listOf("pairing", "challenges"), buildJsonObject {
             put("deviceName", deviceName)
+            put("deviceType", "tv")
             put("commit", commit)
             put("claimSecretHash", claimSecretHash)
         }) { json.decodeFromString<StartResponse>(it) }

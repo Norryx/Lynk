@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.4.9
+  version: 0.5.0
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -165,6 +165,10 @@ components:
       required: [deviceName, commit, claimSecretHash]
       properties:
         deviceName: { type: string, minLength: 1, maxLength: 64 }
+        deviceType:
+          type: string
+          enum: [tv, phone, tablet, other]
+          description: "What is pairing, shown to the PC's owner. Absent means tv; an unknown value is stored as other. Not a permission. Added in 0.5.0."
         commit: { type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256 of tvNonce }
         claimSecretHash: { type: string, pattern: "^[0-9a-f]{64}$", description: SHA-256 of claimSecret }
     PairingStartResponse:

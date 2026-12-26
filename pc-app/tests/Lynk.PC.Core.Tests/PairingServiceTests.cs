@@ -47,6 +47,23 @@ public class PairingServiceTests
         Assert.DoesNotContain(_store.List(), d => d.CredentialHash == approved.Credential);
     }
 
+    [Theory]
+    [InlineData(null, "tv")]
+    [InlineData("tv", "tv")]
+    [InlineData("phone", "phone")]
+    [InlineData("tablet", "tablet")]
+    [InlineData("fridge", "other")]
+    public void The_type_a_device_reports_is_kept_and_an_old_tv_app_stays_a_tv(string? sent, string expected)
+    {
+        var tv = new FakeTv();
+        var (started, _) = _svc.Start("Device", tv.Commit, tv.ClaimSecretHash, "192.168.1.5", sent);
+        _svc.Reveal(started!.ChallengeId, tv.TvNonceHex);
+        _svc.Approve(started.ChallengeId);
+        _svc.Claim(started.ChallengeId, tv.ClaimSecretHex);
+
+        Assert.Equal(expected, Assert.Single(_store.List()).Type);
+    }
+
     [Fact]
     public void Credential_can_be_collected_only_once()
     {

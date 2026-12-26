@@ -9,7 +9,7 @@ using Lynk.PC.Infrastructure;
 namespace Lynk.PC.App;
 
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
-public sealed record DeviceItem(string Id, string Name, string PairedAt, string Details = "", bool IsEditing = false);
+public sealed record DeviceItem(string Id, string Name, string PairedAt, string Details = "", bool IsEditing = false, string Type = "");
 /// <summary>A sound device choice; a null device means Windows decides.</summary>
 public sealed record AudioOption(AudioDevice? Device, string Label);
 /// <summary><paramref name="Level"/> is "Ok", "Warning" or "Problem"; the window picks the symbol by it.</summary>
@@ -63,6 +63,8 @@ public sealed record MainViewModelServices(
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly MainViewModelServices _s;
+
+    public AddDeviceViewModel? AddDevice { get; init; }
 
     public MainViewModel(AppSettings settings, AppVersionInfo version, string connectionDetails, MainViewModelServices services)
     {
@@ -302,7 +304,8 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var d in _s.Devices.List().OrderBy(d => d.PairedAt))
         {
             Devices.Add(new DeviceItem(d.Id, d.Name, Texts.Get("PairedAt", d.PairedAt.LocalDateTime.ToString("g")),
-                DescribeContact(d.Id, null), d.Id == _renamingId));
+                DescribeContact(d.Id, null), d.Id == _renamingId,
+                Texts.Get("DeviceType_" + d.Type)));
         }
         HasNoDevices = Devices.Count == 0;
         _ = RefreshDeviceDetailsAsync();

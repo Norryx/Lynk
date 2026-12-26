@@ -49,6 +49,7 @@ public sealed class PairingService
     {
         public required string Id { get; init; }
         public required string DeviceName { get; init; }
+        public required string DeviceType { get; init; }
         public required byte[] Commit { get; init; }
         public required string ClaimSecretHash { get; init; }
         public required byte[] PcNonce { get; init; }
@@ -82,7 +83,7 @@ public sealed class PairingService
     public event EventHandler? PendingChanged;
 
     public (PairingStarted? Started, PairingError? Error) Start(string? deviceName, string? commitHex,
-        string? claimSecretHashHex, string remoteKey)
+        string? claimSecretHashHex, string remoteKey, string? deviceType = null)
     {
         var name = deviceName?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 64
@@ -107,6 +108,7 @@ public sealed class PairingService
             {
                 Id = Convert.ToHexStringLower(_random(16)),
                 DeviceName = name,
+                DeviceType = DeviceTypes.Normalize(deviceType),
                 Commit = commit,
                 ClaimSecretHash = claimSecretHashHex!,
                 PcNonce = _random(PairingCrypto.NonceBytes),
@@ -214,7 +216,7 @@ public sealed class PairingService
                     var credential = _random(PairingCrypto.CredentialBytes);
                     credentialHex = Convert.ToHexStringLower(credential);
                     device = new PairedDevice(Convert.ToHexStringLower(_random(8)), c.DeviceName,
-                        PairingCrypto.Sha256Hex(credential), now);
+                        PairingCrypto.Sha256Hex(credential), now, c.DeviceType);
                     c.Stage = Stage.Claimed;
                     // Keep the claimed record until it expires so a replay returns AlreadyClaimed, not NotFound.
                     result = new PairingOutcome.Approved(credentialHex, device.Id);

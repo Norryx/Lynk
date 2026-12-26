@@ -33,6 +33,18 @@ public sealed class ProtectedStoresTests : IDisposable
     }
 
     [Fact]
+    public void A_device_stored_before_types_existed_is_a_tv()
+    {
+        var path = Path.Combine(_dir, "devices-old.dpapi");
+        Directory.CreateDirectory(_dir);
+        var json = $$"""[{"Id":"d1","Name":"Smart TV Pro","CredentialHash":"{{new string('b', 64)}}","PairedAt":"2026-12-16T10:00:00+00:00"}]""";
+        File.WriteAllBytes(path, System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(json),
+            null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+
+        Assert.Equal(DeviceTypes.Tv, Assert.Single(new ProtectedDeviceStore(path).List()).Type);
+    }
+
+    [Fact]
     public void Renaming_a_device_keeps_its_credential_and_survives_a_restart()
     {
         var path = Path.Combine(_dir, "devices-rename.dpapi");

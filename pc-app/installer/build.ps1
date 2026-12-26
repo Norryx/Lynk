@@ -3,12 +3,16 @@
   Builds the PC app into installer\out: a self-contained publish folder, a zip of it, and an MSI.
 .PARAMETER Version
   Four-part version for the MSI (default 0.1.0). The git sha is added to the app's informational version.
+.PARAMETER TvApk
+  A signed release APK of the TV app. It is packaged as tv\lynk-tv.apk, which "Add device" installs.
+  Without it the app asks for the APK file.
 .EXAMPLE
-  pwsh installer\build.ps1 -Version 0.1.1
+  pwsh installer\build.ps1 -Version 0.1.1 -TvApk ..\tv-app\app\build\outputs\apk\release\app-release.apk
 #>
-param([string]$Version = "0.1.0")
+param([string]$Version = "0.1.0", [string]$TvApk = "")
 
 $ErrorActionPreference = "Stop"
+if ($TvApk) { $TvApk = (Resolve-Path $TvApk).Path }
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $PSScriptRoot "out"
 $publish = Join-Path $out "publish"
@@ -21,6 +25,11 @@ New-Item -ItemType Directory -Force $publish | Out-Null
 dotnet publish (Join-Path $root "src\Lynk.PC.App\Lynk.PC.App.csproj") -c Release -r win-x64 --self-contained `
   -p:VersionPrefix=$Version -p:VersionSuffix= -p:SourceRevisionId=$sha -o $publish
 if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+
+if ($TvApk) {
+    New-Item -ItemType Directory -Force (Join-Path $publish "tv") | Out-Null
+    Copy-Item $TvApk (Join-Path $publish "tv\lynk-tv.apk")
+}
 
 Compress-Archive -Path (Join-Path $publish "*") -DestinationPath (Join-Path $out "Lynk-$Version-win-x64.zip")
 
