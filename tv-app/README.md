@@ -49,7 +49,7 @@ Needs JDK 17 and Android SDK platform 37 (the Compose BOM is pinned to 2026.09.0
 
 ## Moonlight module
 
-`tv-app/moonlight/` is upstream `moonlight-stream/moonlight-android` (GPL-3.0, `moonlight/LICENSE.txt` kept) used as an Android library module. Its Java and native sources are unchanged: `nvstream`, `binding/input`, the JNI core and the `Game` stream activity are used as they are, and the Lynk shell starts `Game` through its intent extras. Only `moonlight/build.gradle` is patched, and the app manifest removes the module's launcher entry.
+`tv-app/moonlight/` is upstream `moonlight-stream/moonlight-android` (GPL-3.0, `moonlight/LICENSE.txt` kept) used as an Android library module. Its native sources are unchanged; the few Java changes are marked "Lynk". `nvstream`, the JNI core and the `Game` stream activity are used, and the Lynk shell starts `Game` through its intent extras. Only `moonlight/build.gradle` is patched, and the app manifest removes the module's launcher entry.
 
 Pinned upstream: `https://github.com/moonlight-stream/moonlight-android` commit `c1836b55fabedc68242b3082858ac9ce69cf4176` (2026-12-15), `app/` directory. Submodules, copied in place with their `.git` metadata removed:
 
@@ -68,6 +68,8 @@ Patch list (all in `moonlight/build.gradle` unless noted):
 5. The prebuilt native dependencies (`moonlight-mobile-deps` v1, downloaded at build time into `tv-app/libs/`, git-ignored) are now verified against a pinned SHA-256 (`9e161ba6...f9e5`, equal to the digest GitHub publishes for the asset).
 6. `app/src/main/AndroidManifest.xml`: removes the launcher intent filters of `com.limelight.PcView` so the TV has a single Lynk icon.
 7. `settings.gradle.kts`: JitPack repository restricted to `com.github.cgutman` (ShieldControllerExtensions).
+8. `Game.java` and `ControllerHandler.java`: attached controllers are announced to the host when the stream connects,
+   not at their first input.
 
 Updating upstream: re-copy `app/`, strip `.git`, reapply the patch list, rebuild, update the commits above. The module's manifest merges into the app: its network security config permits cleartext traffic for the whole app, not just the module (Moonlight talks plain HTTP to the host for pairing and server info). Lynk's own companion API is HTTPS only and pins the host certificate in code, but the platform no longer enforces that. Its `PcView`, `ShortcutTrampoline` and `PosterContentProvider` are set to `exported=false` in the app manifest. Review the merged manifest (`app/build/intermediates/merged_manifests`) when updating upstream.
 

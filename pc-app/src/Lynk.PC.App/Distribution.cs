@@ -32,4 +32,14 @@ internal static class Distribution
         "1.22.0",
         new Uri("https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe"),
         "89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a");
+
+    /// <summary>
+    /// Virtual Display Driver (MIT, github.com/VirtualDrivers/Virtual-Display-Driver), for the screen that exists
+    /// only for the TV. The x64 driver-only package, downloaded when the user turns the option on. On 2026-12-17 the
+    /// hash of the download equalled GitHub's digest and its .cat and .dll carried a valid signature of SignPath Foundation.
+    /// </summary>
+    public static VirtualDisplayRelease PinnedVirtualDisplay { get; } = new(
+        "26.12.3",
+        new Uri("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip"),
+        "9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066");
 }

@@ -1,0 +1,43 @@
+diff --git a/src/platform/windows/windows_broker_client.cpp b/src/platform/windows/windows_broker_client.cpp
+index d05eb11..08db2a4 100644
+--- a/src/platform/windows/windows_broker_client.cpp
++++ b/src/platform/windows/windows_broker_client.cpp
+@@ -82,8 +82,27 @@ namespace lvh::detail::windows_broker {
+       return last_error == ERROR_SEM_TIMEOUT || last_error == ERROR_FILE_NOT_FOUND;
+     }
+ 
++    static UniqueServiceHandle make_unique_service_handle(SC_HANDLE handle) {
++      return {handle, &::CloseServiceHandle};
++    }
++
++    // Lynk: without the service there is no pipe to wait for. Retrying cost about 8 s per call, three
++    // calls at every host start. A service that exists but is still starting is waited for as before.
++    static bool broker_service_missing() {
++      const auto service_manager = make_unique_service_handle(::OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));
++      if (!service_manager) {
++        return false;
++      }
++      const auto service = make_unique_service_handle(::OpenServiceW(service_manager.get(), broker_service_name, SERVICE_QUERY_STATUS));
++      return !service && ::GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST;
++    }
++
+     static UniqueHandle connect_to_broker_pipe() {
+       DWORD last_error = ERROR_FILE_NOT_FOUND;
++      if (broker_service_missing()) {
++        ::SetLastError(last_error);
++        return make_unique_handle(INVALID_HANDLE_VALUE);
++      }
+       for (auto attempt = 0U; attempt < pipe_wait_timeout / pipe_retry_interval; ++attempt) {
+         if (HANDLE pipe = open_broker_pipe(); pipe != INVALID_HANDLE_VALUE) {
+           return make_unique_handle(pipe);
+@@ -100,10 +119,6 @@ namespace lvh::detail::windows_broker {
+       return make_unique_handle(INVALID_HANDLE_VALUE);
+     }
+ 
+-    static UniqueServiceHandle make_unique_service_handle(SC_HANDLE handle) {
+-      return {handle, &::CloseServiceHandle};
+-    }
+-
+     static std::string windows_error_message(DWORD error_code) {
+       std::array<char, 1024> message_buffer {};
+       const auto message_size = ::FormatMessageA(

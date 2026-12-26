@@ -24,11 +24,16 @@ public sealed class GameFocuserTests
         public int Attempts { get; private set; }
         public List<nint> Focused { get; } = [];
         public IReadOnlyList<AppWindow> List() => Open;
-        public string ForegroundClass() => "";
+        public AppWindow? Front { get; set; }
+        public string FrontClassName { get; set; } = "";
+        public AppWindow? Foreground() => Front;
+        public Dictionary<nint, string> Classes { get; } = [];
+        public string ClassOf(nint handle) => Classes.GetValueOrDefault(handle) ?? (handle == Front?.Handle ? FrontClassName : "Game");
         public bool Focus(nint handle)
         {
             if (Attempts++ < Refusals) return false;
             Focused.Add(handle);
+            Front = Open.First(w => w.Handle == handle);
             return true;
         }
     }
@@ -74,6 +79,56 @@ public sealed class GameFocuserTests
         Look(focuser, 1);
 
         Assert.Equal([(nint)1, 2], windows.Focused);
+    }
+
+    [Fact]
+    public void A_window_that_loses_the_front_right_away_is_taken_back_only_for_a_while()
+    {
+        var windows = new FakeWindows();
+        var focuser = Focuser(windows);
+        Look(focuser, 1);
+        windows.Open = [new(1, 10)];
+        Look(focuser, 1);
+        windows.Front = new(9, 11);
+        Look(focuser, 1);
+        Assert.Equal([(nint)1, 1], windows.Focused);
+
+        Look(focuser, GameFocuser.HoldLooks);
+        windows.Front = new(9, 11);
+        Look(focuser, 3);
+        Assert.Equal([(nint)1, 1], windows.Focused);
+    }
+
+    [Theory]
+    [InlineData(10, "Dialog")]
+    [InlineData(11, "XamlExplorerHostIslandWindow")]
+    public void The_games_own_window_and_Task_View_keep_the_front(int process, string windowClass)
+    {
+        var windows = new FakeWindows();
+        var focuser = Focuser(windows);
+        Look(focuser, 1);
+        windows.Open = [new(1, 10)];
+        Look(focuser, 1);
+        windows.Front = new(9, process);
+        windows.FrontClassName = windowClass;
+        Look(focuser, 3);
+
+        Assert.Equal([(nint)1], windows.Focused);
+    }
+
+    [Fact]
+    public void A_helper_window_of_the_game_does_not_take_the_front_from_it()
+    {
+        var windows = new FakeWindows();
+        var focuser = Focuser(windows);
+        Look(focuser, 1);
+        windows.Open = [new(1, 10)];
+        Look(focuser, 1);
+        windows.Classes[2] = "D3DProxyWindow";
+        windows.Open = [new(1, 10), new(2, 10)];
+        Look(focuser, 3);
+
+        Assert.Equal([(nint)1], windows.Focused);
     }
 
     [Fact]

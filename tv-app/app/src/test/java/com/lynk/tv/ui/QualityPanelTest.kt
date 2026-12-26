@@ -113,19 +113,19 @@ class QualityPanelTest {
     }
 
     @Test
-    fun the_frame_rate_list_offers_all_five_and_warns_above_the_screen() {
+    fun the_frame_rate_list_offers_only_what_the_screen_shows() {
         var picked: VideoFps? = null
-        rule.setContent { LynkTheme { QualityPanel(QualityUi(fps = VideoFps.Fps120, screenHz = 60), {}, {}, {}, { picked = it }, {}, {}, {}) } }
+        rule.setContent { LynkTheme { QualityPanel(QualityUi(fps = VideoFps.Fps120, screenHz = 100), {}, {}, {}, { picked = it }, {}, {}, {}) } }
         rule.waitForIdle()
-        rule.onNodeWithTag(QualityTags.FpsAboveScreen).assertExists()
 
         walkTo(QualityTags.FpsMenu)
         press(Key.DirectionCenter)
-        VideoFps.entries.forEach { rule.onNodeWithTag(QualityTags.fps(it)).assertExists() }
+        VideoFps.entries.filter { it.value <= 100 }.forEach { rule.onNodeWithTag(QualityTags.fps(it)).assertExists() }
+        rule.onNodeWithTag(QualityTags.fps(VideoFps.Fps120)).assertDoesNotExist()
         press(Key.DirectionUp)
         press(Key.DirectionCenter)
 
-        assertEquals(VideoFps.Fps100, picked)
+        assertEquals(VideoFps.Fps90, picked)
         rule.onNodeWithTag(QualityTags.FpsMenu).assertIsFocused()
     }
 

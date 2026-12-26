@@ -21,17 +21,17 @@ public enum StreamingStatus
 
 public sealed record StreamingInfo(StreamingStatus Status, string Message, string? ActionText);
 
-public enum ElevatedSetupOutcome { Done, Cancelled, Failed, ControllerDriverFailed }
+public enum ElevatedSetupOutcome { Done, Cancelled, Failed, ControllerDriverFailed, VirtualDisplayFailed }
 
 /// <summary>
 /// Owns the streaming host (Sunshine) on behalf of Lynk: ownership marker, the account Lynk creates for
 /// its local API, the single elevated setup step, and keeping its app list in step with the game catalog.
 /// </summary>
 public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, ILogger<StreamingHost>? logger = null,
-    GamepadDriverInstaller? gamepadDriver = null)
+    GamepadDriverInstaller? gamepadDriver = null, VirtualDisplayInstaller? virtualDisplay = null)
 {
     /// <summary>Raise when the elevated step gains a setting, so already configured PCs are offered the update once.</summary>
-    public const int CurrentSettingsRevision = 4;
+    public const int CurrentSettingsRevision = 5;
 
     public const string ElevatedArgument = "--configure-streaming";
 
@@ -129,9 +129,51 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         _state.Update(s => s with { LinkSpeedMbps = LinkSpeed.Clamp(mbps) });
         var outcome = await runSetup().ConfigureAwait(false);
         // The driver step is separate and runs before the configuration, which did succeed in that case.
-        if (outcome is not (ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed))
+        if (outcome is not (ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed or ElevatedSetupOutcome.VirtualDisplayFailed))
         {
             _state.Update(s => s with { LinkSpeedMbps = previous });
+        }
+        return outcome;
+    }
+
+    /// <summary>The sound device the TV should hear; null when Windows decides.</summary>
+    public AudioDevice? GetAudioOutput()
+    {
+        var s = _state.Load();
+        return s.AudioOutputId is null ? null : new AudioDevice(s.AudioOutputId, s.AudioOutputName ?? s.AudioOutputId);
+    }
+
+    public Task<IReadOnlyList<AudioDevice>> ListAudioDevicesAsync() => AudioDevices.ListAsync(detect().InstallDirectory);
+
+    /// <summary>Saves the choice and runs the administrator step. The previous choice is kept when that does not happen.</summary>
+    public async Task<ElevatedSetupOutcome> ApplyAudioOutputAsync(AudioDevice? device, Func<Task<ElevatedSetupOutcome>> runSetup)
+    {
+        var previous = _state.Load();
+        _state.Update(s => s with { AudioOutputId = device?.Id, AudioOutputName = device?.Name });
+        var outcome = await runSetup().ConfigureAwait(false);
+        if (outcome is not (ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed or ElevatedSetupOutcome.VirtualDisplayFailed))
+        {
+            _state.Update(s => s with { AudioOutputId = previous.AudioOutputId, AudioOutputName = previous.AudioOutputName });
+        }
+        return outcome;
+    }
+
+    /// <summary>The user's choice about the virtual screen, and whether the host has been pointed at one.</summary>
+    public (bool Enabled, bool TurnOffMonitor, bool Ready) GetVirtualDisplay()
+    {
+        var s = _state.Load();
+        return (s.VirtualDisplay, s.TurnOffMonitor, s.VirtualDisplay && s.VirtualDisplayId is not null);
+    }
+
+    /// <summary>Saves the choice and runs the administrator step. The previous choice is kept when that does not happen.</summary>
+    public async Task<ElevatedSetupOutcome> ApplyVirtualDisplayAsync(bool enabled, bool turnOffMonitor, Func<Task<ElevatedSetupOutcome>> runSetup)
+    {
+        var previous = _state.Load();
+        _state.Update(s => s with { VirtualDisplay = enabled, TurnOffMonitor = enabled && turnOffMonitor });
+        var outcome = await runSetup().ConfigureAwait(false);
+        if (outcome is not (ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed))
+        {
+            _state.Update(s => s with { VirtualDisplay = previous.VirtualDisplay, TurnOffMonitor = previous.TurnOffMonitor });
         }
         return outcome;
     }
@@ -168,6 +210,7 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
             {
                 ConfigureResult.Ok => ElevatedSetupOutcome.Done,
                 ConfigureResult.ControllerDriverFailed => ElevatedSetupOutcome.ControllerDriverFailed,
+                ConfigureResult.VirtualDisplayFailed => ElevatedSetupOutcome.VirtualDisplayFailed,
                 _ => ElevatedSetupOutcome.Failed,
             };
         }
@@ -191,11 +234,22 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         // not block the rest of the setup: streaming works without it, only the gamepad does not.
         var driverReady = gamepadDriver is null || await gamepadDriver.EnsureInstalledAsync(ct).ConfigureAwait(false);
 
+        // Also before the restart, so the host lists the new screen when it comes back.
+        var choice = _state.Load();
+        var screenReady = false;
+        if (choice.VirtualDisplay && virtualDisplay is not null)
+        {
+            screenReady = await virtualDisplay.EnsureInstalledAsync(ct).ConfigureAwait(false);
+            if (screenReady) await HideVirtualScreenAsync(ct).ConfigureAwait(false);
+        }
+
         var password = _credentials.LoadOrCreatePassword();
         var dir = sunshine.InstallDirectory;
-        var result = await new SunshineConfigurator(dir,
+        var configurator = new SunshineConfigurator(dir,
             (user, pass, token) => SunshineConfigurator.RunCredentialsCommandAsync(dir, user, pass, token),
-            SunshineConfigurator.RestartServiceAsync, logger, _state.Load().LinkSpeedMbps)
+            SunshineConfigurator.RestartServiceAsync, logger, _state.Load().LinkSpeedMbps,
+            audioOutputId: choice.AudioOutputId, audioAppliedId: choice.AudioAppliedId);
+        var result = await configurator
             .ConfigureAsync(StreamingCredentialStore.UserName, password, ct).ConfigureAwait(false);
 
         if (result != ConfigureResult.Ok) return (int)result;
@@ -207,10 +261,61 @@ public sealed class StreamingHost(AppPaths paths, Func<SunshineStatus> detect, I
         Directory.CreateDirectory(Path.GetDirectoryName(paths.StreamingHostCertFile)!);
         File.Copy(SunshineClient.HostCertificatePath(dir), paths.StreamingHostCertFile, overwrite: true);
 
+        var screenFailed = false;
+        if (virtualDisplay is not null)
+        {
+            var deviceId = screenReady ? await WaitForScreenIdAsync(dir, ct).ConfigureAwait(false) : null;
+            screenFailed = choice.VirtualDisplay && deviceId is null;
+            // When it could not be set up, whatever worked before stays.
+            if (!screenFailed)
+            {
+                var applied = await configurator.ApplyScreenAsync(deviceId, choice.TurnOffMonitor, choice.VirtualDisplayId, ct)
+                    .ConfigureAwait(false);
+                if (applied != ConfigureResult.Ok) return (int)applied;
+                _state.Update(s => s with { VirtualDisplayId = deviceId });
+                // The screen is certainly there now, even if it was slow to appear after the install.
+                if (deviceId is not null && !DisplayTopology.DeactivateVirtual())
+                {
+                    logger?.LogWarning("Windows did not take the virtual screen off the desktop");
+                }
+            }
+        }
+
         // Without the driver the revision stays behind, so the update is offered again.
         var revision = driverReady ? CurrentSettingsRevision : CurrentSettingsRevision - 1;
-        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = revision });
+        _state.Update(s => s with { ConfiguredAt = DateTimeOffset.UtcNow, SettingsRevision = revision, AudioAppliedId = choice.AudioOutputId });
+        if (screenFailed) return (int)ConfigureResult.VirtualDisplayFailed;
         return (int)(driverReady ? ConfigureResult.Ok : ConfigureResult.ControllerDriverFailed);
+    }
+
+    /// <summary>A new screen appears on the desktop a few seconds after its driver starts.</summary>
+    private async Task HideVirtualScreenAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            if (!DisplayTopology.DeactivateVirtual()) logger?.LogWarning("Windows did not take the virtual screen off the desktop");
+        }
+    }
+
+    private static async Task<string?> WaitForScreenIdAsync(string sunshineDirectory, CancellationToken ct)
+    {
+        var log = Path.Combine(sunshineDirectory, "config", "sunshine.log");
+        for (var i = 0; i < 60; i++)
+        {
+            try
+            {
+                using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                if (VirtualDisplay.FindDeviceId(await reader.ReadToEndAsync(ct).ConfigureAwait(false)) is { } id) return id;
+            }
+            catch (IOException)
+            {
+                // Not there yet, or being rotated.
+            }
+            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
+        return null;
     }
 
     /// <summary>Brings the host's app list in line with the catalog. Safe to call often; calls are serialized.</summary>

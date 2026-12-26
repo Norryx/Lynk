@@ -15,14 +15,17 @@ public interface IWindowControl
     /// <summary>Restores and focuses the window. True only if it really ended up in front.</summary>
     bool Focus(nint handle);
 
-    /// <summary>The window class in front, to tell in the log what was in the way.</summary>
-    string ForegroundClass();
+    /// <summary>The window in front, if there is one.</summary>
+    AppWindow? Foreground();
+
+    /// <summary>The window's class, to tell in the log which window it was.</summary>
+    string ClassOf(nint handle);
 }
 
 /// <summary>
 /// Puts a newly opened game window in front. Games are started by the streaming host or by Lynk itself, both in the background, so
-/// Windows would leave them behind whatever is in front. A game is recognized by its program's folder, whoever started it. Each
-/// window is focused only once, so switching away from the game afterwards is respected.
+/// Windows would leave them behind whatever is in front. A game is recognized by its program's folder, whoever started it. A
+/// window is held in front only for its first seconds, so switching away from the game later is respected.
 /// </summary>
 public sealed class GameFocuser(
     GameScanners.SteamGameFiles steam,
@@ -35,9 +38,18 @@ public sealed class GameFocuser(
     /// <summary>About a minute: a loading game may not answer for a while.</summary>
     public const int MaxAttempts = 60;
 
+    /// <summary>Looks (about one a second) during which a focused window is taken back if it loses the front.</summary>
+    public const int HoldLooks = 10;
+
+    // A short-lived helper window that Rocket League opens after its own. Focusing it takes the front from the game,
+    // which then ignores the controller until it is clicked.
+    private const string HelperWindowClass = "D3DProxyWindow";
+
     private readonly HashSet<nint> _done = [];
     private readonly Dictionary<nint, int> _attempts = [];
     private bool _started;
+    private AppWindow? _held;
+    private int _holdLeft;
 
     public async Task RunAsync(Func<IReadOnlyList<GameEntry>> games, CancellationToken cancellationToken)
     {
@@ -59,6 +71,7 @@ public sealed class GameFocuser(
         {
             _done.Clear();
             _attempts.Clear();
+            _held = null;
         }
 
         var open = windows.List();
@@ -69,20 +82,25 @@ public sealed class GameFocuser(
             _done.UnionWith(fresh.Select(w => w.Handle));
             return;
         }
+        Hold(open);
         if (fresh.Count == 0) return;
 
         var paths = processes.List().Where(p => p.SessionId != 0 && p.Path is not null).ToDictionary(p => p.Id, p => p.Path!);
         var matchers = games.Select(g => GamePrograms.Matcher(g, steam, epic)).OfType<Func<string, bool>>().ToList();
         foreach (var window in fresh)
         {
-            if (!paths.TryGetValue(window.ProcessId, out var path) || !matchers.Any(m => m(path)))
+            if (!paths.TryGetValue(window.ProcessId, out var path) || !matchers.Any(m => m(path))
+                || windows.ClassOf(window.Handle) == HelperWindowClass)
             {
                 _done.Add(window.Handle);
             }
             else if (windows.Focus(window.Handle))
             {
                 _done.Add(window.Handle);
-                logger?.LogInformation("Brought a game window to the front");
+                _held = window;
+                _holdLeft = HoldLooks;
+                logger?.LogInformation("Brought a game window to the front: {Program} {WindowClass}",
+                    Path.GetFileName(path), windows.ClassOf(window.Handle));
             }
             else
             {
@@ -90,10 +108,32 @@ public sealed class GameFocuser(
                 _attempts[window.Handle] = attempts;
                 if (attempts < MaxAttempts) continue;
                 _done.Add(window.Handle);
-                logger?.LogWarning("Windows did not let a game window come to the front, in front: {WindowClass}", windows.ForegroundClass());
+                logger?.LogWarning("Windows did not let a game window come to the front, in front: {WindowClass}", FrontClass());
             }
         }
     }
+
+    // A loading game may lose the front right after getting it, and then takes no controller input until it is clicked.
+    private void Hold(IReadOnlyList<AppWindow> open)
+    {
+        if (_held is not { } held) return;
+        if (--_holdLeft < 0 || !open.Any(w => w.Handle == held.Handle))
+        {
+            _held = null;
+            return;
+        }
+
+        var front = windows.Foreground();
+        // Another window of the same game is the game's own choice. Task View and Start were opened by the person.
+        if (front?.ProcessId == held.ProcessId) return;
+        var frontClass = front is null ? "" : windows.ClassOf(front.Handle);
+        if (WindowsWindowControl.IsShellOverlay(frontClass)) return;
+
+        var back = windows.Focus(held.Handle);
+        logger?.LogInformation("A game window lost the front to {WindowClass}, taken back: {Success}", frontClass, back);
+    }
+
+    private string FrontClass() => windows.Foreground() is { } front ? windows.ClassOf(front.Handle) : "";
 }
 
 public sealed partial class WindowsWindowControl : IWindowControl
@@ -123,10 +163,18 @@ public sealed partial class WindowsWindowControl : IWindowControl
     [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int GetClassName(nint window, [Out] char[] name, int size);
 
-    public string ForegroundClass()
+    public AppWindow? Foreground()
+    {
+        var window = GetForegroundWindow();
+        if (window == 0) return null;
+        GetWindowThreadProcessId(window, out var id);
+        return new AppWindow(window, id);
+    }
+
+    public string ClassOf(nint handle)
     {
         var name = new char[256];
-        return new string(name, 0, GetClassName(GetForegroundWindow(), name, name.Length));
+        return new string(name, 0, GetClassName(handle, name, name.Length));
     }
 
     private static void PressEscape()
@@ -202,7 +250,7 @@ public sealed partial class WindowsWindowControl : IWindowControl
         if (IsIconic(handle)) ShowWindow(handle, Restore);
         if (GetForegroundWindow() == handle) return true;
 
-        if (IsShellOverlay(ForegroundClass()))
+        if (IsShellOverlay(ClassOf(GetForegroundWindow())))
         {
             PressEscape();
             Thread.Sleep(300);

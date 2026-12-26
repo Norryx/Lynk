@@ -23,7 +23,13 @@ public sealed record StreamingState(
     DateTimeOffset? ConfiguredAt = null,
     List<string>? AppUuids = null,
     int SettingsRevision = 0,
-    int? LinkSpeedMbps = null);
+    int? LinkSpeedMbps = null,
+    bool VirtualDisplay = false,
+    bool TurnOffMonitor = false,
+    string? VirtualDisplayId = null,
+    string? AudioOutputId = null,
+    string? AudioOutputName = null,
+    string? AudioAppliedId = null);
 
 public sealed class StreamingStateStore(string path)
 {
@@ -150,6 +156,16 @@ public static class LinkSpeed
 /// <summary>Minimal editor for Sunshine's <c>name = value</c> config file that keeps every other line as it was.</summary>
 public static class SunshineConfFile
 {
+    public static string RemoveOption(string text, string key)
+    {
+        var newline = text.Contains("\r\n") ? "\r\n" : "\n";
+        return string.Join(newline, text.Split(["\r\n", "\n"], StringSplitOptions.None).Where(line =>
+        {
+            var eq = line.IndexOf('=');
+            return eq <= 0 || line.TrimStart().StartsWith('#') || line[..eq].Trim() != key;
+        }));
+    }
+
     public static string SetOption(string text, string key, string value)
     {
         var newline = text.Contains("\r\n") ? "\r\n" : "\n";
@@ -201,6 +217,7 @@ public enum ConfigureResult
     ConfigFailed,
     RestartFailed,
     ControllerDriverFailed,
+    VirtualDisplayFailed,
 }
 
 /// <summary>
@@ -214,7 +231,10 @@ public sealed class SunshineConfigurator(
     Func<string, string, CancellationToken, Task<int>> setCredentials,
     Func<CancellationToken, Task<bool>> restartService,
     ILogger? logger = null,
-    int? linkSpeedMbps = null)
+    int? linkSpeedMbps = null,
+    Func<bool>? licensedGamepadDriver = null,
+    string? audioOutputId = null,
+    string? audioAppliedId = null)
 {
     public static string ConfigPath(string sunshineDirectory) => Path.Combine(sunshineDirectory, "config", "sunshine.conf");
 
@@ -244,8 +264,15 @@ public sealed class SunshineConfigurator(
             // Put the monitor back as soon as the TV disconnects (Back, TV switched off), not only when the app is closed;
             // otherwise the PC stays at the TV's resolution until the game is quit.
             next = SunshineConfFile.SetOption(next, "dd_config_revert_on_disconnect", "enabled");
+            // Without its paid gamepad driver the host still waits for it at every start. Naming the free one skips
+            // part of that. A choice already in the file, or a PC that has the paid driver, is left alone.
+            if (SunshineConfFile.GetOption(next, "gamepad_driver") is null && !(licensedGamepadDriver ?? PaidGamepadDriverInstalled)())
+            {
+                next = SunshineConfFile.SetOption(next, "gamepad_driver", "vigembus");
+            }
             // Only when the user chose one, so a value edited by hand is not overwritten.
             if (linkSpeedMbps is { } mbps) next = SunshineConfFile.SetOption(next, LinkSpeed.Option, LinkSpeed.Clamp(mbps).ToString(CultureInfo.InvariantCulture));
+            next = ApplyAudioSink(next, audioOutputId, audioAppliedId);
             var temp = conf + ".lynk-tmp";
             await File.WriteAllTextAsync(temp, next, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
             File.Move(temp, conf, overwrite: true);
@@ -256,6 +283,58 @@ public sealed class SunshineConfigurator(
             return ConfigureResult.ConfigFailed;
         }
 
+        return await restartService(cancellationToken).ConfigureAwait(false) ? ConfigureResult.Ok : ConfigureResult.RestartFailed;
+    }
+
+    /// <summary>
+    /// Names the sound device the TV should hear. Without a choice, only an entry Lynk wrote earlier is removed;
+    /// one the user put there by hand stays.
+    /// </summary>
+    public static string ApplyAudioSink(string text, string? chosenId, string? previousId)
+    {
+        if (chosenId is not null) return SunshineConfFile.SetOption(text, "audio_sink", chosenId);
+        return previousId is not null && SunshineConfFile.GetOption(text, "audio_sink") == previousId
+            ? SunshineConfFile.RemoveOption(text, "audio_sink")
+            : text;
+    }
+
+    private static bool PaidGamepadDriverInstalled()
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\libvirtualhid_broker");
+        return key is not null;
+    }
+
+    /// <summary>
+    /// Points the host at the virtual screen, or back at the real monitor when <paramref name="deviceId"/> is null.
+    /// <paramref name="previousId"/> is the screen Lynk chose earlier; any other choice in the file is the user's.
+    /// </summary>
+    public async Task<ConfigureResult> ApplyScreenAsync(string? deviceId, bool turnOffMonitor, string? previousId,
+        CancellationToken cancellationToken = default)
+    {
+        var conf = ConfigPath(sunshineDirectory);
+        try
+        {
+            var current = File.Exists(conf) ? await File.ReadAllTextAsync(conf, cancellationToken).ConfigureAwait(false) : "";
+            var next = current;
+            if (deviceId is not null)
+            {
+                next = SunshineConfFile.SetOption(next, "output_name", deviceId);
+                next = SunshineConfFile.SetOption(next, "dd_configuration_option", turnOffMonitor ? "ensure_only_display" : "ensure_primary");
+            }
+            else if (previousId is not null && SunshineConfFile.GetOption(next, "output_name") == previousId)
+            {
+                next = SunshineConfFile.RemoveOption(next, "output_name");
+            }
+            if (next == current) return ConfigureResult.Ok;
+            var temp = conf + ".lynk-tmp";
+            await File.WriteAllTextAsync(temp, next, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+            File.Move(temp, conf, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogError(ex, "Could not update the streaming host configuration");
+            return ConfigureResult.ConfigFailed;
+        }
         return await restartService(cancellationToken).ConfigureAwait(false) ? ConfigureResult.Ok : ConfigureResult.RestartFailed;
     }
 

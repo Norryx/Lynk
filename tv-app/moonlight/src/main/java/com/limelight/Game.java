@@ -2469,6 +2469,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 updatePipAutoEnter();
 
+                // Lynk change: see ControllerHandler.announceAttachedControllers.
+                controllerHandler.announceAttachedControllers();
+
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone
                 // when the spinner gets displayed. On Android Q, even now

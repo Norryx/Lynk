@@ -53,6 +53,19 @@ public sealed class ProtectedDeviceStore : IPairedDeviceStore
         return removed;
     }
 
+    public bool Rename(string deviceId, string name)
+    {
+        lock (_gate)
+        {
+            var index = _devices.FindIndex(d => d.Id == deviceId);
+            if (index < 0) return false;
+            _devices[index] = _devices[index] with { Name = name };
+            Write();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     public PairedDevice? FindByCredentialHash(string credentialHash)
     {
         lock (_gate)

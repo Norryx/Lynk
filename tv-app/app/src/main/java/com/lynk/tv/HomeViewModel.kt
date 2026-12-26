@@ -91,6 +91,7 @@ data class QualityUi(
 ) {
     /** What a stream that starts now would use. */
     val usedResolution: VideoResolution get() = resolution.within(maxHeight)
+    val usedFps: VideoFps get() = fps.within(screenHz)
 }
 
 enum class NetworkCheck { Idle, Running, Failed, NoPc }
@@ -141,7 +142,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** The stream screen to open. The activity builds its Intent; this class stays free of Android types. */
     val streamStarts = _streamStarts.receiveAsFlow()
 
-    private val _quality = MutableStateFlow(QualityUi())
+    private val _quality = MutableStateFlow(QualityUi(screenHz = container.screenHz()))
     val quality: StateFlow<QualityUi> = _quality.asStateFlow()
     private val _qualityOpen = MutableStateFlow(false)
     /** The picture settings panel lies over whatever screen it was opened from. */
@@ -185,6 +186,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             _paired.value = container.pairedHost.load()?.first
+            // A TV without a PC starts looking for one right away; Back leads home.
+            if (_paired.value == null && _screen.value == Screen.Home) openDiscover()
             pollForever()
         }
     }
@@ -241,7 +244,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     suspend fun videoSettings(): QualitySettings =
-        container.settings.quality.first().let { it.copy(resolution = it.resolution.within(_quality.value.maxHeight)) }
+        container.settings.quality.first().let { it.copy(resolution = it.resolution.within(_quality.value.maxHeight), fps = it.fps.within(container.screenHz())) }
 
     fun chooseQuality(mbps: Int?) {
         viewModelScope.launch {

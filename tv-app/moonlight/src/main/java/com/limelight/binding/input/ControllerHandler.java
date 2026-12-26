@@ -461,6 +461,26 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return true;
     }
 
+    // Lynk change (2026-12-17): the host creates its virtual pad only when a controller is announced, which
+    // otherwise happens at the first input. Announce the attached ones at once, so a game finds the pad while it starts.
+    public void announceAttachedControllers() {
+        if (stopped) {
+            return;
+        }
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || !hasJoystickAxes(device)) {
+                continue;
+            }
+            InputDeviceContext context = inputDeviceContexts.get(id);
+            if (context == null) {
+                context = createInputDeviceContextForDevice(device);
+                inputDeviceContexts.put(id, context);
+            }
+            assignControllerNumberIfNeeded(context);
+        }
+    }
+
     // Called before sending input but after we've determined that this
     // is definitely a controller (not a keyboard, mouse, or something else)
     private void assignControllerNumberIfNeeded(GenericControllerContext context) {

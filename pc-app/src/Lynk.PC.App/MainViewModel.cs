@@ -9,7 +9,9 @@ using Lynk.PC.Infrastructure;
 namespace Lynk.PC.App;
 
 public sealed record PendingItem(string ChallengeId, string DeviceName, string Code, string ExpiresIn);
-public sealed record DeviceItem(string Id, string Name, string PairedAt);
+public sealed record DeviceItem(string Id, string Name, string PairedAt, string Details = "", bool IsEditing = false);
+/// <summary>A sound device choice; a null device means Windows decides.</summary>
+public sealed record AudioOption(AudioDevice? Device, string Label);
 /// <summary><paramref name="Level"/> is "Ok", "Warning" or "Problem"; the window picks the symbol by it.</summary>
 public sealed record CheckItem(string Title, string Status, string Detail, string Level);
 public sealed record LinkSpeedOption(int Mbps, string Label);
@@ -49,7 +51,14 @@ public sealed record MainViewModelServices(
     Func<GameEntry, ImageSource?>? Thumbnail = null,
     Func<bool>? StartsWithWindows = null,
     Action<bool>? SetStartsWithWindows = null,
-    Func<bool, Task>? SetAllowTvSleep = null);
+    Func<bool, Task>? SetAllowTvSleep = null,
+    Func<Task<(bool Enabled, bool TurnOffMonitor, bool Ready)>>? GetVirtualDisplay = null,
+    Func<bool, bool, Task<string>>? ApplyVirtualDisplay = null,
+    Func<string, DeviceContact?>? LastContact = null,
+    Func<System.Net.IPAddress, Task<int?>>? MeasureLatency = null,
+    Func<AudioDevice?>? GetAudioOutput = null,
+    Func<Task<IReadOnlyList<AudioDevice>>>? ListAudioDevices = null,
+    Func<AudioDevice?, Task<string>>? ApplyAudioOutput = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -192,6 +201,28 @@ public sealed partial class MainViewModel : ObservableObject
         new(1000, Texts.Get("Speed1000")),
     ];
 
+    [ObservableProperty] private bool _virtualScreen;
+    [ObservableProperty] private bool _turnOffMonitor;
+    [ObservableProperty] private string _screenMessage = "";
+
+    private async Task RefreshVirtualDisplayAsync()
+    {
+        if (_s.GetVirtualDisplay is null) return;
+        var (enabled, turnOff, _) = await _s.GetVirtualDisplay();
+        VirtualScreen = enabled;
+        TurnOffMonitor = turnOff;
+    }
+
+    [RelayCommand]
+    private async Task ApplyVirtualScreenAsync()
+    {
+        if (_s.ApplyVirtualDisplay is null) return;
+        ScreenMessage = Texts.Get("Working");
+        var message = await _s.ApplyVirtualDisplay(VirtualScreen, VirtualScreen && TurnOffMonitor);
+        await RefreshStreamingAsync();
+        ScreenMessage = message;
+    }
+
     private async Task RefreshLinkSpeedAsync()
     {
         if (_s.GetLinkSpeed is null) return;
@@ -270,9 +301,70 @@ public sealed partial class MainViewModel : ObservableObject
         Devices.Clear();
         foreach (var d in _s.Devices.List().OrderBy(d => d.PairedAt))
         {
-            Devices.Add(new DeviceItem(d.Id, d.Name, Texts.Get("PairedAt", d.PairedAt.LocalDateTime.ToString("g"))));
+            Devices.Add(new DeviceItem(d.Id, d.Name, Texts.Get("PairedAt", d.PairedAt.LocalDateTime.ToString("g")),
+                DescribeContact(d.Id, null), d.Id == _renamingId));
         }
         HasNoDevices = Devices.Count == 0;
+        _ = RefreshDeviceDetailsAsync();
+    }
+
+    private string DescribeContact(string id, int? latencyMs)
+    {
+        if (_s.LastContact?.Invoke(id) is not { } contact) return Texts.Get("TvNotSeen");
+        var ago = _s.Time.GetUtcNow() - contact.At;
+        var when = ago.TotalSeconds < 90 ? Texts.Get("TvJustNow")
+            : ago.TotalMinutes < 90 ? Texts.Get("TvMinutesAgo", (int)ago.TotalMinutes)
+            : contact.At.LocalDateTime.ToString("g");
+        var text = Texts.Get("TvContact", contact.Address, when);
+        return latencyMs is { } ms ? text + " - " + Texts.Get("TvLatency", ms) : text;
+    }
+
+    /// <summary>Pings each TV that has been heard from. A TV that does not answer keeps the plain details.</summary>
+    public async Task RefreshDeviceDetailsAsync()
+    {
+        if (_s.LastContact is null || _s.MeasureLatency is null) return;
+        foreach (var item in Devices.ToList())
+        {
+            if (_s.LastContact(item.Id) is not { } contact) continue;
+            var ms = await _s.MeasureLatency(contact.Address);
+            var index = Devices.IndexOf(item);
+            if (index >= 0) Devices[index] = item with { Details = DescribeContact(item.Id, ms) + (ms is null ? " - " + Texts.Get("TvNoReply") : "") };
+        }
+    }
+
+    partial void OnSelectedPageChanged(int value)
+    {
+        if (value == 2) RefreshDevices();
+    }
+
+    public ObservableCollection<AudioOption> AudioOptions { get; } = [];
+    [ObservableProperty] private AudioOption? _selectedAudio;
+    [ObservableProperty] private string _audioMessage = "";
+
+    private async Task RefreshAudioAsync()
+    {
+        if (_s.ListAudioDevices is null || _s.GetAudioOutput is null) return;
+        var devices = await _s.ListAudioDevices();
+        var chosen = _s.GetAudioOutput();
+        AudioOptions.Clear();
+        AudioOptions.Add(new AudioOption(null, Texts.Get("AudioDefault")));
+        foreach (var d in devices) AudioOptions.Add(new AudioOption(d, d.Name));
+        // A device that is unplugged right now is still shown, so the saved choice is not silently lost.
+        if (chosen is not null && devices.All(d => d.Id != chosen.Id))
+        {
+            AudioOptions.Add(new AudioOption(chosen, Texts.Get("AudioMissing", chosen.Name)));
+        }
+        SelectedAudio = AudioOptions.FirstOrDefault(o => o.Device?.Id == chosen?.Id) ?? AudioOptions[0];
+    }
+
+    [RelayCommand]
+    private async Task ApplyAudioAsync()
+    {
+        if (_s.ApplyAudioOutput is null || SelectedAudio is null) return;
+        AudioMessage = Texts.Get("Working");
+        var message = await _s.ApplyAudioOutput(SelectedAudio.Device);
+        await RefreshStreamingAsync();
+        AudioMessage = message;
     }
 
     public async Task RefreshStreamingAsync()
@@ -284,7 +376,12 @@ public sealed partial class MainViewModel : ObservableObject
         HasStreamingAction = info.ActionText is not null;
         HasStreamingAdmin = info.Status == StreamingStatus.Ready;
         if (!HasStreamingAdmin) { LoginVisible = false; LoginText = ""; }
-        else await RefreshLinkSpeedAsync();
+        else
+        {
+            await RefreshLinkSpeedAsync();
+            await RefreshVirtualDisplayAsync();
+            await RefreshAudioAsync();
+        }
     }
 
     [RelayCommand]
@@ -434,6 +531,51 @@ public sealed partial class MainViewModel : ObservableObject
         _s.Pairing.Reject(item.ChallengeId);
         RefreshPending();
     }
+
+    private string? _renamingId;
+    [ObservableProperty] private string _renameText = "";
+    [ObservableProperty] private string _renameMessage = "";
+
+    [RelayCommand]
+    private void StartRename(DeviceItem item)
+    {
+        _renamingId = item.Id;
+        RenameText = item.Name;
+        RenameMessage = "";
+        RefreshDevices();
+    }
+
+    [RelayCommand]
+    private void CancelRename()
+    {
+        _renamingId = null;
+        RenameMessage = "";
+        RefreshDevices();
+    }
+
+    [RelayCommand]
+    private void SaveRename()
+    {
+        var name = RenameText.Trim();
+        if (_renamingId is null) return;
+        if (name.Length == 0 || name.Length > MaxDeviceNameLength)
+        {
+            RenameMessage = Texts.Get("RenameInvalid", MaxDeviceNameLength);
+            return;
+        }
+        try
+        {
+            _s.Devices.Rename(_renamingId, name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            RenameMessage = Texts.Get("SettingFailed", ex.Message);
+            return;
+        }
+        CancelRename();
+    }
+
+    public const int MaxDeviceNameLength = 60;
 
     [RelayCommand]
     private void RemoveDevice(DeviceItem item)

@@ -8,5 +8,7 @@ public interface IPairedDeviceStore
     IReadOnlyList<PairedDevice> List();
     void Add(PairedDevice device);
     bool Remove(string deviceId);
+    /// <summary>Changes only the name shown on this PC. False if there is no such device.</summary>
+    bool Rename(string deviceId, string name);
     PairedDevice? FindByCredentialHash(string credentialHash);
 }

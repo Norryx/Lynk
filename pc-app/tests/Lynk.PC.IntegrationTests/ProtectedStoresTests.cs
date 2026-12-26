@@ -33,6 +33,24 @@ public sealed class ProtectedStoresTests : IDisposable
     }
 
     [Fact]
+    public void Renaming_a_device_keeps_its_credential_and_survives_a_restart()
+    {
+        var path = Path.Combine(_dir, "devices-rename.dpapi");
+        var store = new ProtectedDeviceStore(path);
+        var raised = 0;
+        store.Changed += (_, _) => raised++;
+        store.Add(new PairedDevice("d1", "Smart TV Pro", new string('b', 64), DateTimeOffset.UtcNow));
+
+        Assert.True(store.Rename("d1", "Living room"));
+        Assert.False(store.Rename("missing", "x"));
+        Assert.Equal(2, raised);
+
+        var reloaded = new ProtectedDeviceStore(path);
+        Assert.Equal("Living room", Assert.Single(reloaded.List()).Name);
+        Assert.NotNull(reloaded.FindByCredentialHash(new string('b', 64)));
+    }
+
+    [Fact]
     public void Device_store_persists_hashes_and_supports_revocation()
     {
         var path = Path.Combine(_dir, "devices.dpapi");

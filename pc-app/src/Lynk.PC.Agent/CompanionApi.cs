@@ -48,7 +48,8 @@ public sealed record CompanionApiOptions(
     Func<IPAddress?, WakeTarget?>? Wake = null,
     IGameControllerSupport? Controllers = null,
     Func<int?>? MaxVideoHeight = null,
-    PcSleep? Sleep = null);
+    PcSleep? Sleep = null,
+    DeviceActivity? Activity = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -142,6 +143,7 @@ public static class CompanionApi
             var device = o.Authenticator.Authenticate(token);
             if (device is null) return Error(StatusCodes.Status401Unauthorized, "unauthorized", "A valid device credential is required.");
             ctx.HttpContext.Items[DeviceItem] = device;
+            o.Activity?.Record(device.Id, ctx.HttpContext.Connection.RemoteIpAddress);
             return await next(ctx);
         });
 

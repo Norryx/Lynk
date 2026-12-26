@@ -16,6 +16,13 @@ internal sealed class MemoryDeviceStore : IPairedDeviceStore
     public IReadOnlyList<PairedDevice> List() => _devices.ToList();
     public void Add(PairedDevice device) => _devices.Add(device);
     public bool Remove(string deviceId) => _devices.RemoveAll(d => d.Id == deviceId) > 0;
+    public bool Rename(string deviceId, string name)
+    {
+        var i = _devices.FindIndex(d => d.Id == deviceId);
+        if (i < 0) return false;
+        _devices[i] = _devices[i] with { Name = name };
+        return true;
+    }
     public PairedDevice? FindByCredentialHash(string credentialHash)
         => _devices.FirstOrDefault(d => d.CredentialHash == credentialHash);
 }

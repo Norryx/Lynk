@@ -160,7 +160,6 @@
     <string name="readiness_gamepad_none">Žádný nepřipojen</string>
     <string name="readiness_gamepad_none_hint">Před hraním připojte k televizi gamepad. V nabídkách stačí dálkový ovladač.</string>
     <string name="readiness_continue">Pokračovat</string>
-    <string name="quality_fps_above_screen">Obrazovka televize zobrazí nejvýše %1$d Hz. Vyšší snímková frekvence víc zatíží síť, ale obraz plynulejší nebude.</string>
     <string name="sleep_title">Uspat počítač?</string>
     <string name="sleep_body">Hra %1$s je zavřená. Počítač teď může jít spát, nebo zůstat zapnutý.</string>
     <string name="sleep_cannot_wake">Televize ještě neví, jak počítač probudit. Možná ho budete muset probudit ručně.</string>

@@ -22,8 +22,14 @@ enum class VideoResolution(val moonlightValue: String, val height: Int) {
 enum class VideoFps(val value: Int) {
     Fps30(30), Fps60(60), Fps90(90), Fps100(100), Fps120(120);
 
-    /** True when the TV's screen cannot show every frame of this rate. False while its refresh rate is unknown. */
-    fun aboveScreen(refreshHz: Int?): Boolean = refreshHz != null && value > refreshHz
+    companion object {
+        /** The rates the TV's screen can show; all of them while its refresh rate is unknown. */
+        fun available(refreshHz: Int?): List<VideoFps> =
+            entries.filter { refreshHz == null || it.value <= refreshHz }.ifEmpty { listOf(Fps30) }
+    }
+
+    /** This rate, or the highest one the TV's screen shows when it cannot show this one. The stored choice stays. */
+    fun within(refreshHz: Int?): VideoFps = if (this in available(refreshHz)) this else available(refreshHz).last()
 }
 
 /**

@@ -50,7 +50,6 @@ object QualityTags {
     const val BitrateMenu = "quality_bitrate_menu"
     const val CodecMenu = "quality_codec_menu"
     const val FpsMenu = "quality_fps_menu"
-    const val FpsAboveScreen = "quality_fps_above_screen"
     fun bitrate(mbps: Int) = "quality_mbps_$mbps"
     fun resolution(value: VideoResolution) = "quality_resolution_${value.name}"
     fun fps(value: VideoFps) = "quality_fps_${value.name}"
@@ -97,7 +96,7 @@ fun QualityPanel(
                 val resolutions = VideoResolution.available(state.maxHeight)
                 resolutions.forEach { resolution ->
                     LynkButton(
-                        pictureLabel(resolution, state.fps), { onResolution(resolution) },
+                        pictureLabel(resolution, state.usedFps), { onResolution(resolution) },
                         Modifier.rowEnds(0, 1).testTag(QualityTags.resolution(resolution))
                             // Focus starts on the current one, so a stray OK changes nothing.
                             .then(if (resolution == state.usedResolution) Modifier.focusRequester(first) else Modifier),
@@ -110,23 +109,17 @@ fun QualityPanel(
 
                 Section(R.string.quality_fps)
                 Dropdown(
-                    header = stringResource(R.string.quality_fps_value, state.fps.value),
+                    header = stringResource(R.string.quality_fps_value, state.usedFps.value),
                     headerModifier = Modifier.focusRequester(headers.getValue(Menu.Fps)).testTag(QualityTags.FpsMenu),
                     headerSelected = null,
                     open = open == Menu.Fps,
                     onToggle = { open = if (open == Menu.Fps) null else Menu.Fps },
-                    options = VideoFps.entries,
-                    current = state.fps,
+                    options = VideoFps.available(state.screenHz),
+                    current = state.usedFps,
                     label = { stringResource(R.string.quality_fps_value, it.value) },
                     tag = QualityTags::fps,
                     onPick = { onFps(it); collapse(Menu.Fps) },
                 )
-                if (state.fps.aboveScreen(state.screenHz)) {
-                    Text(
-                        stringResource(R.string.quality_fps_above_screen, state.screenHz ?: 0),
-                        Modifier.testTag(QualityTags.FpsAboveScreen), fontSize = 15.sp, color = LynkColors.StatusProgress,
-                    )
-                }
 
                 Section(R.string.quality_bitrate)
                 LynkButton(

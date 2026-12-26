@@ -223,13 +223,49 @@
                                         <Button DockPanel.Dock="Right" Content="{l:T Remove}" Padding="12,4" MinWidth="80" Margin="12,0,0,0"
                                                 Command="{Binding DataContext.RemoveDeviceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding}" />
+                                        <Button DockPanel.Dock="Right" Content="{l:T Rename}" Padding="12,4" MinWidth="80" Margin="12,0,0,0"
+                                                Command="{Binding DataContext.StartRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
                                         <Border DockPanel.Dock="Right" CornerRadius="10" Padding="10,3" VerticalAlignment="Center"
                                                 Background="{StaticResource LynkOkBack}">
                                             <TextBlock Text="{l:T Trusted}" Foreground="{StaticResource LynkOk}" FontWeight="SemiBold" />
                                         </Border>
                                         <StackPanel>
+                                            <StackPanel>
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+                                                <TextBox Text="{Binding DataContext.RenameText, RelativeSource={RelativeSource AncestorType=Window}, UpdateSourceTrigger=PropertyChanged}"
+                                                         MaxLength="60" Padding="4,3" AutomationProperties.Name="{l:T Rename}" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                                    <Button Content="{l:T Save}" Padding="12,4" MinWidth="80" IsDefault="False"
+                                                            Command="{Binding DataContext.SaveRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                    <Button Content="{l:T Cancel}" Padding="12,4" MinWidth="80" Margin="8,0,0,0"
+                                                            Command="{Binding DataContext.CancelRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding DataContext.RenameMessage, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding PairedAt}" Style="{StaticResource Muted}" />
+                                            <TextBlock Text="{Binding Details}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>
@@ -247,6 +283,27 @@
                             <CheckBox Content="{l:T AllowTvSleep}" IsChecked="{Binding AllowTvSleep}" FontWeight="SemiBold" Margin="0,16,0,0" />
                             <TextBlock Text="{l:T AllowTvSleepHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
                             <TextBlock Text="{Binding PowerMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,12,0,0"
+                            Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="{l:T AudioTitle}" FontWeight="SemiBold" />
+                            <TextBlock Text="{l:T AudioHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <ComboBox ItemsSource="{Binding AudioOptions}" SelectedItem="{Binding SelectedAudio}" DisplayMemberPath="Label"
+                                      HorizontalAlignment="Left" MinWidth="320" Margin="0,8,0,0" AutomationProperties.Name="{l:T AudioTitle}" />
+                            <Button Content="{l:T AudioApply}" Command="{Binding ApplyAudioCommand}" HorizontalAlignment="Left"
+                                    Padding="16,4" Margin="0,8,0,0" />
+                            <TextBlock Text="{Binding AudioMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <CheckBox Content="{l:T ScreenTitle}" IsChecked="{Binding VirtualScreen}" FontWeight="SemiBold" Margin="0,16,0,0" />
+                            <TextBlock Text="{l:T ScreenHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <CheckBox Content="{l:T ScreenOnly}" IsChecked="{Binding TurnOffMonitor}" IsEnabled="{Binding VirtualScreen}"
+                                      Margin="0,12,0,0" />
+                            <TextBlock Text="{l:T ScreenOnlyHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <Button Content="{l:T ScreenApply}" Command="{Binding ApplyVirtualScreenCommand}" HorizontalAlignment="Left"
+                                    Padding="16,4" Margin="0,12,0,0" />
+                            <TextBlock Text="{Binding ScreenMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>
 

@@ -70,7 +70,8 @@ public sealed class GameStopperTests : IDisposable
         public List<AppWindow> Open { get; } = [];
         public IReadOnlyList<AppWindow> List() => Open;
         public bool Focus(nint handle) => true;
-        public string ForegroundClass() => "";
+        public AppWindow? Foreground() => null;
+        public string ClassOf(nint handle) => "";
     }
 
     [Fact]

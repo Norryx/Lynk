@@ -24,6 +24,7 @@ public partial class App : Application
     private AppPaths _paths = AppPaths.Default;
     private AppVersionInfo _version = AppVersionInfo.From(typeof(App).Assembly);
     private AppSettings _settings = new();
+    private readonly DeviceActivity _activity = new();
     private readonly HostLifecycleManager _lifecycle = new();
     private WebApplication? _agent;
     private X509Certificate2? _certificate;
@@ -58,7 +59,11 @@ public partial class App : Application
             // Elevated copy started by the normal app: do the one administrator step and exit, no window.
             var driver = new GamepadDriverInstaller(Distribution.PinnedGamepadDriver, new HttpFileDownloader(new HttpClient()),
                 new GamepadDriverRunner(), GamepadDriverDetector.IsInstalled);
-            var code = await new StreamingHost(_paths, () => SunshineDetector.Detect(), gamepadDriver: driver).ElevatedMainAsync();
+            var screen = new VirtualDisplayInstaller(Distribution.PinnedVirtualDisplay, new HttpFileDownloader(new HttpClient()),
+                VirtualDisplay.IsInstalled, VirtualDisplayDevice.Create, VirtualDisplayInstaller.SetSettingsFolder,
+                VirtualDisplay.DefaultDirectory);
+            var code = await new StreamingHost(_paths, () => SunshineDetector.Detect(), gamepadDriver: driver, virtualDisplay: screen)
+                .ElevatedMainAsync();
             Shutdown(code);
             return;
         }
@@ -113,6 +118,12 @@ public partial class App : Application
             _installer = new SunshineInstaller(Distribution.PinnedSunshine, new HttpFileDownloader(new HttpClient()),
                 new ElevatedProcessRunner(), () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<SunshineInstaller>());
             _streaming = new StreamingHost(_paths, () => SunshineDetector.Detect(), _loggerFactory.CreateLogger<StreamingHost>());
+            // A stream cut off by a crash or a power loss can leave only the virtual screen in use.
+            if (_streaming.GetVirtualDisplay().Ready && !new StreamConnections(() => SunshineDetector.Detect().InstallDirectory).Active()
+                && !DisplayTopology.DeactivateVirtual())
+            {
+                _log.LogWarning("Windows did not take the virtual screen off the desktop; Win+P switches screens by hand");
+            }
             _streamPairing = new StreamPairingBridge(() => _streaming.CreateClient(), logger: _loggerFactory.CreateLogger<StreamPairingBridge>());
 
             var services = new MainViewModelServices(_pairing, _devices, ExportDiagnosticsAsync, StartAgentAsync,
@@ -123,7 +134,10 @@ public partial class App : Application
                 text => Clipboard.SetText(text),
                 UnpairStreamingDeviceAsync, ScanGamesAsync,
                 () => Task.Run(() => _streaming.GetLinkSpeed()), ApplyLinkSpeedAsync, ChangeLanguageAsync,
-                LoadThumbnail, () => _startup.IsEnabled, _startup.Set, SetAllowTvSleepAsync);
+                LoadThumbnail, () => _startup.IsEnabled, _startup.Set, SetAllowTvSleepAsync,
+                () => Task.Run(() => _streaming.GetVirtualDisplay()), ApplyVirtualDisplayAsync,
+                _activity.Last, MeasureLatencyAsync,
+                () => _streaming.GetAudioOutput(), () => _streaming.ListAudioDevicesAsync(), ApplyAudioOutputAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services);
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() =>
             {
@@ -223,8 +237,8 @@ public partial class App : Application
                         windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
                     local => NetworkInfo.WakeTargetFor(local),
                     _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>()),
-                    DisplayModes.MaxVideoHeight,
-                    CreateSleep()),
+                    () => _streaming!.GetVirtualDisplay().Ready ? 2160 : DisplayModes.MaxVideoHeight(),
+                    CreateSleep(), _activity),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
@@ -351,6 +365,62 @@ public partial class App : Application
             : Texts.Get("SpeedSaved");
     }
 
+    private async Task<string> ApplyVirtualDisplayAsync(bool enabled, bool turnOffMonitor)
+    {
+        if (_streaming is null) return "";
+        var question = Texts.Get(!enabled ? "ScreenOffConfirm" : turnOffMonitor ? "ScreenOnlyConfirm" : "ScreenConfirm");
+        var consent = MessageBox.Show(question, Texts.Get("ScreenTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question)
+                      == MessageBoxResult.Yes;
+        if (!consent) return Texts.Get("NothingChanged");
+
+        var outcome = await _streaming.ApplyVirtualDisplayAsync(enabled, turnOffMonitor, () => _streaming.RunElevatedSetupAsync());
+        _log?.LogInformation("Virtual screen {Enabled}, monitor off {Off}: {Outcome}", enabled, turnOffMonitor, outcome);
+        // Also after a failure: the driver may have added its screen before something else went wrong.
+        if (outcome != ElevatedSetupOutcome.Cancelled && !DisplayTopology.DeactivateVirtual())
+        {
+            _log?.LogWarning("Windows did not take the virtual screen off the desktop");
+        }
+        return outcome switch
+        {
+            ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed => Texts.Get("ScreenSaved"),
+            ElevatedSetupOutcome.Cancelled => Texts.Get("SetupCancelled"),
+            ElevatedSetupOutcome.VirtualDisplayFailed => Texts.Get("ScreenFailed"),
+            _ => Texts.Get("SetupFailed"),
+        };
+    }
+
+    private async Task<string> ApplyAudioOutputAsync(AudioDevice? device)
+    {
+        if (_streaming is null) return "";
+        var consent = MessageBox.Show(Texts.Get("AudioConfirm"), Texts.Get("AudioTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question)
+                      == MessageBoxResult.Yes;
+        if (!consent) return Texts.Get("NothingChanged");
+
+        var outcome = await _streaming.ApplyAudioOutputAsync(device, () => _streaming.RunElevatedSetupAsync());
+        _log?.LogInformation("Sound output for the TV set to {Device}: {Outcome}", device?.Name ?? "Windows default", outcome);
+        return outcome switch
+        {
+            ElevatedSetupOutcome.Done or ElevatedSetupOutcome.ControllerDriverFailed or ElevatedSetupOutcome.VirtualDisplayFailed => Texts.Get("AudioSaved"),
+            ElevatedSetupOutcome.Cancelled => Texts.Get("SetupCancelled"),
+            _ => Texts.Get("SetupFailed"),
+        };
+    }
+
+    /// <summary>Round trip to the TV in milliseconds, or null when it does not answer (asleep, off the network).</summary>
+    private static async Task<int?> MeasureLatencyAsync(System.Net.IPAddress address)
+    {
+        try
+        {
+            using var ping = new System.Net.NetworkInformation.Ping();
+            var reply = await ping.SendPingAsync(address, 1500);
+            return reply.Status == System.Net.NetworkInformation.IPStatus.Success ? (int)reply.RoundtripTime : null;
+        }
+        catch (System.Net.NetworkInformation.PingException)
+        {
+            return null;
+        }
+    }
+
     private async Task<string> RunStreamingActionAsync(StreamingStatus status)
     {
         if (_streaming is null || _installer is null) return "";
@@ -406,6 +476,7 @@ public partial class App : Application
             ElevatedSetupOutcome.Done when answering => Texts.Get("SetUp"),
             ElevatedSetupOutcome.Done => Texts.Get("SlowStart"),
             ElevatedSetupOutcome.ControllerDriverFailed => Texts.Get("NoDriver"),
+            ElevatedSetupOutcome.VirtualDisplayFailed => Texts.Get("ScreenFailed"),
             ElevatedSetupOutcome.Cancelled => Texts.Get("SetupCancelled"),
             _ => Texts.Get("SetupFailed"),
         };
@@ -431,6 +502,9 @@ public partial class App : Application
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
+        // Windows may refuse focus to a background app; this still puts the window above the others.
+        _window.Topmost = true;
+        _window.Topmost = false;
     }
 
     private async Task DisposeAgentAsync()

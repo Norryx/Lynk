@@ -13,3 +13,10 @@ video_link_speed_mbps = 100   # default; 1000 behaves like stock Sunshine
   submodules, `git apply link-speed-pacing.patch`, then run `build.sh` (adjust its paths).
 - Not distributed: Lynk still installs the official installer. Publishing a build requires publishing its source.
 - PC app: Setup tab, "Network speed to the TV". Disabled when the installed host lacks the setting.
+
+## Faster start
+
+`no-license-wait.patch` applies inside `third-party/libvirtualhid` (`git -C third-party/libvirtualhid apply`).
+Without the paid Virtual HID Driver service the host waited about 8 s for it three times at every start;
+measured on the test PC, start to ready went from 29 s to 5 s. The patched file is part of libvirtualhid's library
+source, which its licence map puts under MIT (the Windows driver and broker are licensed differently).
