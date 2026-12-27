@@ -34,6 +34,7 @@ public partial class App : Application
     private StreamingHost? _streaming;
     private IStreamPairing? _streamPairing;
     private readonly GameScanners.SteamGameFiles _steamFiles = new();
+    private readonly GameArtwork _artwork = new(new(), new());
     private GameStopper? _stopper;
     private SteamControllerSupport? _controllers;
     private readonly CancellationTokenSource _scanCts = new();
@@ -214,7 +215,7 @@ public partial class App : Application
     {
         try
         {
-            if (_steamFiles.Load(game) is not { } file) return null;
+            if (_artwork.Load(game) is not { } file) return null;
             var image = new System.Windows.Media.Imaging.BitmapImage();
             using var stream = new System.IO.MemoryStream(file.Bytes);
             image.BeginInit();
@@ -243,7 +244,7 @@ public partial class App : Application
         try
         {
             _agent = CompanionApi.Build(new CompanionApiOptions(_lifecycle, _settings, _version, _certificate!, _pairing!,
-                    new DeviceAuthenticator(_devices!), _games!, _steamFiles, _steamFiles,
+                    new DeviceAuthenticator(_devices!), _games!, _steamFiles, _artwork,
                     _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>(),
                         windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
                     local => NetworkInfo.WakeTargetFor(local),

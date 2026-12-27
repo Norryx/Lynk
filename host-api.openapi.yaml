@@ -484,8 +484,8 @@ paths:
     get:
       summary: Preview picture of a game
       description: >
-        An image the game's launcher keeps for it (at most 1.5 MB). The PC picks the file from its own launcher
-        folders by the game's id; nothing in the request names a path.
+        A wide image (at most 1.5 MB) made from what is already on the PC: the picture the game's launcher keeps for it,
+        or the icon of the game's program. The PC picks the file by the game's id; nothing in the request names a path.
       parameters:
         - in: path
           name: gameId

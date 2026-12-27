@@ -68,7 +68,7 @@ public interface IGameStopper
 
 public sealed record GameArtworkFile(byte[] Bytes, string ContentType);
 
-/// <summary>Preview pictures. Only files the launcher itself keeps for that game are ever returned, chosen by the PC, never by a caller.</summary>
+/// <summary>Preview pictures, made from what the launcher or the game itself has on this PC. The PC chooses the file, never a caller.</summary>
 public interface IGameArtwork
 {
     bool Has(GameEntry game);

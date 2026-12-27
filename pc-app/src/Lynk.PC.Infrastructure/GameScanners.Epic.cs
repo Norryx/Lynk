@@ -71,6 +71,73 @@ public static partial class GameScanners
                 ? ParseEpicInstallations(ReadShared(Records)).FirstOrDefault(i => i.ArtifactId == artifactId)?.Directory
                 : null;
 
+        /// <summary>The box art the newer launcher keeps for a game: its catalog names pictures by a hash that is also the file name.</summary>
+        public string? Picture(string artifactId)
+        {
+            try
+            {
+                if (!File.Exists(Records)
+                    || ParseEpicInstallations(ReadShared(Records)).FirstOrDefault(i => i.ArtifactId == artifactId) is not { } installed) return null;
+                using var catalog = JsonDocument.Parse(ReadShared(Path.Combine(DataDirectory, "cache", "prod", "catalog-cache.json")));
+                if (!catalog.RootElement.TryGetProperty("items", out var items) || !items.TryGetProperty(installed.ItemId, out var entry)
+                    || !entry.TryGetProperty("item", out var item) || !item.TryGetProperty("keyImages", out var images)) return null;
+                // The wide one first, it fits the tile best; the launcher usually keeps just the upright one.
+                foreach (var type in new[] { "DieselGameBox", "DieselGameBoxTall" })
+                {
+                    foreach (var image in images.EnumerateArray().Where(i => i.GetProperty("type").GetString() == type))
+                    {
+                        if (image.GetProperty("md5").GetString() is not { Length: 32 } hash || !hash.All(char.IsAsciiHexDigit)) continue;
+                        var file = Path.Combine(DataDirectory, "images", hash + ".jpg");
+                        if (File.Exists(file)) return file;
+                    }
+                }
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                logger?.LogDebug(ex, "Epic's pictures could not be read");
+                return null;
+            }
+        }
+
+        /// <summary>The game's own program, from whichever launcher's records there are.</summary>
+        public string? Program(string artifactId)
+        {
+            try
+            {
+                if (File.Exists(Records))
+                {
+                    return ParseEpicInstallations(ReadShared(Records)).FirstOrDefault(i => i.ArtifactId == artifactId) is { } i
+                        ? Inside(i.Directory, i.Executable) : null;
+                }
+                if (!System.IO.Directory.Exists(Manifests)) return null;
+                foreach (var file in System.IO.Directory.EnumerateFiles(Manifests, "*.item"))
+                {
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(ReadShared(file));
+                        string Str(string name) => doc.RootElement.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
+                        if (Str("AppName") == artifactId) return Inside(Str("InstallLocation"), Str("LaunchExecutable"));
+                    }
+                    catch (Exception ex) when (ex is JsonException or InvalidOperationException) { logger?.LogDebug(ex, "Skipped an unreadable Epic manifest"); }
+                }
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        }
+
+        /// <summary>The program's path, or null when the record is empty or leads out of the game's folder.</summary>
+        private static string? Inside(string folder, string program)
+        {
+            if (folder.Length == 0 || program.Length == 0 || !Path.IsPathFullyQualified(folder)) return null;
+            var root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+            var path = Path.GetFullPath(Path.Combine(root, program));
+            return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? path : null;
+        }
+
+        private string Manifests => manifestDirectory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests");
+
         // The launcher may be writing while Lynk reads.
         private static string ReadShared(string path)
         {
@@ -114,8 +181,7 @@ public static partial class GameScanners
 
         private GameScanResult ScanManifests()
         {
-            var dir = manifestDirectory ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests");
+            var dir = Manifests;
             if (!System.IO.Directory.Exists(dir)) return new GameScanResult(Source, false, []);
 
             var games = new List<DiscoveredGame>();
