@@ -20,7 +20,7 @@ android {
         targetSdk = 36
         // CI passes -PlynkVersionCode=<build number>; a local build keeps 1.
         versionCode = (project.findProperty("lynkVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        versionName = (project.findProperty("lynkVersionName") as String?) ?: "0.1.0"
 
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }

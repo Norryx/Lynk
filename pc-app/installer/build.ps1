@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
   Builds the PC app into installer\out: a self-contained publish folder, a zip of it, and an MSI.
+  With both APKs it also fills installer\out\release with everything a GitHub release needs.
 .PARAMETER Version
   Four-part version for the MSI (default 0.1.0). The git sha is added to the app's informational version.
 .PARAMETER TvApk
@@ -33,6 +34,8 @@ if ($TvApk -or $MobileApk) { New-Item -ItemType Directory -Force (Join-Path $pub
 if ($TvApk) { Copy-Item $TvApk (Join-Path $publish "android\lynk-tv.apk") }
 if ($MobileApk) { Copy-Item $MobileApk (Join-Path $publish "android\lynk-mobile.apk") }
 
+Copy-Item (Join-Path $root "..\LICENSE") (Join-Path $publish "LICENSE.txt")
+
 Compress-Archive -Path (Join-Path $publish "*") -DestinationPath (Join-Path $out "Lynk-$Version-win-x64.zip")
 
 Push-Location $root
@@ -44,5 +47,20 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "msi build failed" }
 }
 finally { Pop-Location }
+
+if ($TvApk -and $MobileApk) {
+    # The source has to be the exact one the files were built from (GPL-3.0), so uncommitted changes are refused.
+    $repo = Split-Path $root -Parent
+    if (git -C $repo status --porcelain) { throw "commit your changes first, the release includes the source of HEAD" }
+    $release = Join-Path $out "release"
+    New-Item -ItemType Directory -Force $release | Out-Null
+    Copy-Item (Join-Path $out "Lynk-$Version-win-x64.msi"), (Join-Path $out "Lynk-$Version-win-x64.zip") $release
+    Copy-Item $TvApk (Join-Path $release "Lynk-$Version-tv.apk")
+    Copy-Item $MobileApk (Join-Path $release "Lynk-$Version-phone.apk")
+    git -C $repo archive --format=zip "--prefix=Lynk-$Version/" -o (Join-Path $release "Lynk-$Version-source.zip") HEAD
+    if ($LASTEXITCODE -ne 0) { throw "source archive failed" }
+    $sums = Get-ChildItem $release -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+    [IO.File]::WriteAllText((Join-Path $release "SHA256SUMS.txt"), ($sums -join "`n") + "`n")
+}
 
 Get-ChildItem $out -File | Select-Object Name, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } }

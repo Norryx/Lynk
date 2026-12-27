@@ -17,7 +17,7 @@ android {
         // To check before raising it to 37: newer Android versions restrict an app's access to the local network.
         targetSdk = 36
         versionCode = (project.findProperty("lynkVersionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        versionName = (project.findProperty("lynkVersionName") as String?) ?: "0.1.0"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
     }
 

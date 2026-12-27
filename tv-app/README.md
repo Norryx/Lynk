@@ -42,7 +42,7 @@ Needs JDK 17 and Android SDK platform 37 (the Compose BOM is pinned to 2026.09.0
 ## Release build
 
 ```text
-./gradlew :app:assembleRelease :mobile:assembleRelease -PlynkVersionCode=2
+./gradlew :app:assembleRelease :mobile:assembleRelease -PlynkVersionCode=5 -PlynkVersionName=0.1.4
 ```
 
 Signed when `tv-app/keystore.properties` (storeFile, storePassword, keyAlias, keyPassword; git-ignored) or the environment variables `LYNK_KEYSTORE`, `LYNK_KEYSTORE_PASSWORD`, `LYNK_KEY_ALIAS`, `LYNK_KEY_PASSWORD` exist, otherwise the APK is unsigned. Minification stays off: Moonlight's native and reflective code was not proven safe under R8. Raise `versionCode` with every release or the TV refuses to update in place.

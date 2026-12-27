@@ -34,7 +34,7 @@ Launching is direct, not through Sunshine: the per-user process starts the progr
 
 Deviations and open points:
 - Paired devices are stored in a DPAPI-protected JSON file, not SQLite (no query need yet).
-- The Sunshine installer is pinned to one release (see `Distribution.cs`, `docs/phase0.md`): MSI downloaded from the official release, SHA-256 checked, run elevated through msiexec after consent. It never replaces an existing install.
+- The Sunshine installer is pinned to one release (see `Distribution.cs`): MSI downloaded from the official release, SHA-256 checked, run elevated through msiexec after consent. It never replaces an existing install.
 - The controller driver (ViGEmBus 1.22.0, BSD-3-Clause, retired by its author) is downloaded and SHA-256 checked inside the elevated setup step, only when none is installed.
 - mDNS registration was verified only against the real Android TV (NSD found the PC). Other clients are untested.
 
@@ -61,7 +61,7 @@ powershell -File installer\build.ps1 -Version 0.1.1
 
 Add `-TvApk` and `-MobileApk` with signed release APKs to include the Android apps; "Add device" then installs the one that fits the device over network debugging. Without them the user picks the APK. Google's adb is not shipped (its licence forbids passing it on): Lynk uses one already on the PC or downloads it from Google after the user agrees.
 
-Writes a self-contained publish folder, a zip and an MSI to `installer/out` (git-ignored). The MSI is per machine (WiX 5, pinned as a local tool in `dotnet-tools.json`): it installs to `Program Files\Lynk`, adds a Start menu shortcut and a Windows Firewall rule for TCP 47600 (Private profile, local subnet), and upgrades older versions in place. It does not install Sunshine; the app does that with the user's consent. The MSI and exe are not code-signed yet, so Windows SmartScreen will warn. The install and uninstall of the MSI were not exercised on a clean PC.
+Writes a self-contained publish folder, a zip and an MSI to `installer/out` (git-ignored). With both APKs it also writes `installer/out/release`: the files to attach to a GitHub release, including the source of the current commit and SHA-256 checksums. The MSI is per machine (WiX 5, pinned as a local tool in `dotnet-tools.json`): it installs to `Program Files\Lynk`, adds a Start menu shortcut and a Windows Firewall rule for TCP 47600 (Private profile, local subnet), and upgrades older versions in place. It does not install Sunshine; the app does that with the user's consent. The MSI and exe are not code-signed yet, so Windows SmartScreen will warn. The install and uninstall of the MSI were not exercised on a clean PC.
 
 ## Initial build target
 

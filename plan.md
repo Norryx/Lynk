@@ -366,9 +366,7 @@ Exit criteria:
 - Optional post-session sleep/shutdown.
 - 4K/60 FPS profiles.
 - Remote streaming only as a separate security/networking project.
-- Android phones and tablets (built, not yet tried on a real device), later Tizen (proposal): [docs/more-devices-plan.md](docs/more-devices-plan.md).
-
-The screen mockups are broken into work slices for phases 4 to 6 in [docs/ui-phases.md](docs/ui-phases.md).
+- Android phones and tablets (built, a phone works), later Tizen (proposal).
 
 ## 13. MVP exclusions
 

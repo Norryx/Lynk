@@ -16,6 +16,10 @@ appsettings.Local.json
 appsettings.*.Local.json
 .claude/settings.local.json
 
+# ---- Private working notes, kept only on the developer's disk ----
+/docs/
+/issues.md
+
 # ---- OS ----
 Thumbs.db
 ehthumbs.db

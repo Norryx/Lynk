@@ -1,61 +1,84 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Lynk logo" width="120">
+</p>
+
 # Lynk
 
-A local-first PC-to-TV gaming environment. The project contains two cooperating applications:
+Play your PC games on an Android TV, phone or tablet at home. Pick a game on the couch and Lynk starts it on the PC and streams it to you. No account and no cloud: everything stays on your home network.
 
-- `pc-app/` — Windows companion and host manager.
-- `tv-app/` — Android TV launcher and streaming client.
+[Česky](README.cs.md) | [Download](https://github.com/Norryx/Lynk/releases/latest)
 
-The goal is a console-like experience: install both apps, pair them on the home network, select a game from the TV, and play.
+![Lynk on Windows](assets/pc-devices.png)
 
-## Product principles
+<img src="assets/phone-games.png" alt="Game library on a phone" width="260"> <img src="assets/phone-quality.png" alt="Picture quality on a phone" width="260">
 
-1. **Local-first:** core discovery, pairing, wake-up, game launch and streaming work on the home network without an account or cloud service.
-2. **No streaming reinvention:** use Sunshine as the PC host and reuse/adapt Moonlight's proven streaming implementation.
-3. **TV-first UX:** the TV is the primary interface and must be fully usable with a gamepad or remote.
-4. **Low-friction setup:** automatic discovery and secure pairing; manual network configuration is only a fallback.
-5. **Honest compatibility:** test real Android TV hardware, controllers, GPU encoders and network topologies before promising support.
+## What you need
 
-## Documentation
+- A PC with 64-bit Windows 10 (version 2004) or newer and an NVIDIA, AMD or Intel graphics card
+- An Android TV / Google TV, phone or tablet with Android 7 or newer
+- Both on the same home network: a cable or 5 GHz Wi-Fi is best
+- A gamepad. Phones and tablets also have on-screen controls.
 
-- [intent.md](intent.md) — product intent, audience, goals and non-goals.
-- [tech-stack.md](tech-stack.md) — proposed technology choices for both applications.
-- [plan.md](plan.md) — updated development plan, phases, risks and acceptance criteria.
-- [AGENTS.md](AGENTS.md) — working agreements for coding agents and contributors.
-- [host-api.openapi.yaml](host-api.openapi.yaml) — initial contract for TV-to-PC companion communication.
+## Download
 
-## Repository layout
+From the [latest release](https://github.com/Norryx/Lynk/releases/latest):
 
-```text
-lynk/
-├── pc-app/                 # Windows application only
-│   └── README.md
-├── tv-app/                 # Android TV application only
-│   └── README.md
-├── intent.md
-├── tech-stack.md
-├── plan.md
-├── AGENTS.md
-├── host-api.openapi.yaml
-└── README.md
-```
+| File | For |
+| --- | --- |
+| `Lynk-x.y.z-win-x64.msi` | **Windows installer. Start here;** it also contains both Android apps. |
+| `Lynk-x.y.z-win-x64.zip` | Windows without installing: unpack it and run `Lynk.exe` |
+| `Lynk-x.y.z-tv.apk` | Android TV and Google TV, to install by hand |
+| `Lynk-x.y.z-phone.apk` | Android phones and tablets, to install by hand |
+| `Lynk-x.y.z-source.zip` | Source code |
+| `SHA256SUMS.txt` | Checksums of the files above |
 
-The two apps are independently buildable and testable. Shared product documentation and the host API contract live at the repository root; no shared runtime code is required for the MVP.
+## Install
 
-## Current status
+### 1. On the PC
 
-Phase 1 (foundations) is implemented: both apps build and test independently, the PC app shows a status window and tray icon, and the TV app shows a D-pad navigable placeholder home screen. Phase 0 hardware validation was skipped on purpose and is still pending; see [docs/phase0.md](docs/phase0.md). Nothing streams yet.
+1. Run the `.msi`. It is not code-signed yet, so Windows may warn you: choose **More info**, then **Run anyway**.
+2. Open **Lynk** from the Start menu.
+3. On **Overview** choose **Install and set up**. Lynk downloads the streaming component and a controller driver, and Windows asks for administrator approval twice.
 
-## Playing smoothly
+With the `.zip`, allow Lynk on **private networks** if Windows Firewall asks.
 
-- Use a network cable for both the PC and the TV, or 5 GHz Wi-Fi for the TV. 2.4 GHz gives a soft, uneven picture.
-- Start with **20 Mbps, 60 FPS** in Picture quality. 1080p and 1440p with AV1 at these values can run cleanly; raise one thing at a time.
-- A higher bitrate can lose video data when the TV has a 100 Mbit port and the PC a 1 Gbit one; the TV then warns about a slow connection. Lower the bitrate, or in Windows set the PC adapter's **Speed & Duplex** to **100 Mbps Full Duplex** (this also limits the PC's internet; set it back to **Auto Negotiation** afterwards). With the adapter at 100 Mbps, 1440p at 50 Mbps has run cleanly. 30 FPS lost more data than 60.
-- Keep the TV's system software up to date. Some TCL TVs freeze for a while after a stream; if that happens, wait and do not press the power button.
+### 2. On the TV, phone or tablet
 
-## Build and test
+**From the PC (easiest):** in Lynk open **Devices and power**, choose **Add device** and follow the steps shown there. You turn on wireless debugging on the device, type in its address and code, and Lynk installs the right app. Turn debugging off again afterwards.
 
-```text
-pc-app/   dotnet test Lynk.PC.slnx          (.NET 10 SDK)
-tv-app/   ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug   (JDK 17)
-contract  npx @redocly/cli@2 lint host-api.openapi.yaml && node .github/scripts/check-contract-sync.mjs
-```
+**By hand:** download the APK for your device, open it there and allow installing from that source.
+
+### 3. Pair and play
+
+1. Open Lynk on the device and choose your PC.
+2. Compare the code on both screens and approve it on the PC only if it is the same.
+3. Pick a game. If one is missing, add it on the PC under **Game library**.
+
+One device can stream at a time.
+
+## Tips
+
+- **Uneven picture:** start with 1080p, 60 FPS and 20 Mbps in **Picture quality**, then raise one thing at a time.
+- **Phone with black bars:** on the PC open **Devices and power** and choose **Allow this size** next to the phone, then select the phone's own size in **Picture quality**.
+- **PC not found:** check that both are on the same network, that Windows treats it as **private**, and that no VPN blocks local devices. You can also type the PC's address.
+- **Waking the PC:** turn on **Start Lynk when Windows starts**, and Wake-on-LAN in the BIOS if needed.
+- **Updating:** install the new `.msi` over the old one, then update the devices with **Add device**.
+
+Lynk is an early version, tested on a small number of devices. When [reporting a problem](https://github.com/Norryx/Lynk/issues), include your device model. **Export diagnostics** in the PC app helps too, but read the file before you share it.
+
+## Privacy and security
+
+The PC accepts connections from the home network only, and only paired devices can control it. Do not forward Lynk's ports to the internet.
+
+## Development
+
+`pc-app/` is the Windows app (.NET 10, WPF), `tv-app/` holds the Android apps (Kotlin, Compose). How to build and package them: [pc-app](pc-app/README.md), [tv-app](tv-app/README.md). The two talk through [host-api.openapi.yaml](host-api.openapi.yaml).
+
+## License and credits
+
+Lynk is licensed under [GPL-3.0](LICENSE). It builds on:
+
+- [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) (GPL-3.0), included in the Android apps with small changes
+- [Sunshine](https://github.com/SunshineStream/Sunshine) (GPL-3.0), [ViGEmBus](https://github.com/nefarius/ViGEmBus) (BSD-3-Clause) and [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) (MIT), downloaded from their authors during setup
+
+Lynk is not affiliated with these projects.
