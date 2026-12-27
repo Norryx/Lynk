@@ -98,7 +98,8 @@ public sealed class GameStopper(
     TimeSpan? forcedWait = null,
     ILogger? logger = null,
     GameScanners.EpicScanner? epic = null,
-    IWindowControl? windows = null) : IGameStopper
+    IWindowControl? windows = null,
+    Action<string>? openLink = null) : IGameStopper
 {
     public bool? IsRunning(GameEntry game)
         => Programs(game) is { } ids ? ids.Count > 0 : null;
@@ -119,6 +120,20 @@ public sealed class GameStopper(
 
     public async Task<GameStopResult> StopAsync(GameEntry game, CancellationToken cancellationToken = default)
     {
+        // The desktop has nothing to close; ending the session is all there is to it.
+        if (game.Kind == GameKind.Desktop) return GameStopResult.NotRunning;
+        if (game is { Source: GameEntry.BuiltInSource, ExternalId: GameEntry.BigPictureId })
+        {
+            // Only its full screen view: Steam itself was perhaps running before and may be downloading.
+            if (openLink is null) return GameStopResult.Unsupported;
+            try { openLink(GameScanners.BuiltInScanner.CloseBigPicture); }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                logger?.LogWarning(ex, "Steam Big Picture could not be closed");
+                return GameStopResult.Failed;
+            }
+            return GameStopResult.Stopped;
+        }
         if (Programs(game) is not { } running) return GameStopResult.Unsupported;
         if (running.Count == 0) return GameStopResult.NotRunning;
         logger?.LogInformation("Closing a game: {Count} program(s)", running.Count);

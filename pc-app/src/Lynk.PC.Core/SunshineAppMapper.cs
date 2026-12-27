@@ -40,6 +40,9 @@ public static class SunshineAppMapper
                 // Launcher links run as detached commands: the launcher process hands off and exits.
                 app["detached"] = new JsonArray(game.Target);
                 break;
+            case GameKind.Desktop:
+                // No command at all: the host then shows the screen until the device ends the session.
+                break;
         }
         return app;
     }

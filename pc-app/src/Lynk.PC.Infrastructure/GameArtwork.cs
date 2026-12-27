@@ -30,6 +30,9 @@ public sealed class GameArtwork(GameScanners.SteamGameFiles steam, GameScanners.
     private GameArtworkFile? Made(GameEntry game)
     {
         if (game.Source == "steam") return null;
+        if (game.Kind == GameKind.Desktop) return DesktopPicture.Value;
+        if (game is { Source: GameEntry.BuiltInSource, ExternalId: GameEntry.BigPictureId })
+            return steam.Program is { } client ? Cached(client, FromIcon) : null;
         var app = game.Source == "epic" ? game.ExternalId : null;
         if (app is not null && epic.Picture(app) is { } picture && Cached(picture, FromPicture) is { } art) return art;
         var program = app is not null ? epic.Program(app) : game.Kind == GameKind.Executable ? game.Target : null;
@@ -82,6 +85,16 @@ public sealed class GameArtwork(GameScanners.SteamGameFiles steam, GameScanners.
             tile.DrawImage(image, Scaled(image, Math.Min));
         });
     }
+
+    /// <summary>A plain drawing of a monitor; no file on the PC stands for its desktop.</summary>
+    private static readonly Lazy<GameArtworkFile?> DesktopPicture = new(() => Encode(Draw(tile =>
+    {
+        tile.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B)), null, new Rect(0, 0, Width, Height));
+        var line = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+        tile.DrawRoundedRectangle(null, new Pen(line, 8), new Rect(Width / 2 - 72, 42, 144, 92), 10, 10);
+        tile.DrawRectangle(line, null, new Rect(Width / 2 - 5, 138, 10, 24));
+        tile.DrawRoundedRectangle(line, null, new Rect(Width / 2 - 38, 160, 76, 9), 4, 4);
+    })));
 
     private static BitmapSource? FromIcon(string path)
     {

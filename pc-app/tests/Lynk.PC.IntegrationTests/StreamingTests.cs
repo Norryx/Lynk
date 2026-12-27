@@ -166,7 +166,7 @@ public sealed class StreamingStoresTests : IDisposable
         var other = new StreamingHost(paths, () => present);
         var info = await other.EvaluateAsync();
         Assert.Equal(StreamingStatus.NotManaged, info.Status);
-        Assert.Equal("Let Lynk manage it", info.ActionText);
+        Assert.Equal("Allow and set up", info.ActionText);
 
         other.MarkManaged();
         Assert.Equal(StreamingStatus.NeedsSetup, (await other.EvaluateAsync()).Status);

@@ -141,14 +141,16 @@ public partial class App : Application
                 () => Task.Run(() => _streaming.GetVirtualDisplay()), ApplyVirtualDisplayAsync,
                 _activity.Last, MeasureLatencyAsync,
                 () => _streaming.GetAudioOutput(), () => _streaming.ListAudioDevicesAsync(), ApplyAudioOutputAsync,
-                id => _screens.Of(id) is { } size && !_streaming.OffersScreenSize(size) ? size : null, AllowScreenSizeAsync);
+                id => _screens.Of(id) is { } size && !_streaming.OffersScreenSize(size) ? size : null, AllowScreenSizeAsync,
+                FinishSetupAsync);
             _viewModel = new MainViewModel(_settings, _version, details, services)
             {
                 AddDevice = new AddDeviceViewModel(_paths.Root, new AndroidApps(
                         System.IO.Path.Combine(AppContext.BaseDirectory, "android", "lynk-tv.apk"),
                         System.IO.Path.Combine(AppContext.BaseDirectory, "android", "lynk-mobile.apk")),
                     PickApk, ConfirmAction,
-                    address => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })),
+                    address => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }),
+                    _loggerFactory.CreateLogger<TvInstaller>()),
             };
             _pairing.PendingChanged += (_, _) => Dispatcher.BeginInvoke(() =>
             {
@@ -206,7 +208,7 @@ public partial class App : Application
         var arrived = false;
         foreach (var request in _viewModel.Pending) arrived |= _seenRequests.Add(request.ChallengeId);
         if (!arrived) return;
-        _viewModel.SelectedPage = 0;
+        _viewModel.ShowRequests();
         // The lifecycle never enters "streaming", so the host's log is what tells.
         if (!new StreamConnections(() => SunshineDetector.Detect().InstallDirectory).Active()) ShowWindow();
     }
@@ -234,6 +236,11 @@ public partial class App : Application
         }
     }
 
+    private static void OpenLink(string link)
+    {
+        using var _ = Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+    }
+
     private async Task StartAgentAsync()
     {
         if (!_lifecycle.TryApply(new HostEvent.StartRequested()))
@@ -246,7 +253,8 @@ public partial class App : Application
             _agent = CompanionApi.Build(new CompanionApiOptions(_lifecycle, _settings, _version, _certificate!, _pairing!,
                     new DeviceAuthenticator(_devices!), _games!, _steamFiles, _artwork,
                     _stopper ??= new GameStopper(_steamFiles, new WindowsProcessControl(), logger: _loggerFactory!.CreateLogger<GameStopper>(),
-                        windows: new WindowsWindowControl()), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
+                        windows: new WindowsWindowControl(),
+                        openLink: OpenLink), _launches!, _streamPairing!, IPAddress.Any, ApiDefaults.Port,
                     local => NetworkInfo.WakeTargetFor(local),
                     _controllers ??= new SteamControllerSupport(logger: _loggerFactory!.CreateLogger<SteamControllerSupport>()),
                     () => _streaming!.GetVirtualDisplay().Ready ? 2160 : DisplayModes.MaxVideoHeight(),
@@ -255,7 +263,8 @@ public partial class App : Application
                     {
                         _screens.Record(device, size);
                         return _streaming!.OffersScreenSize(size);
-                    }),
+                    },
+                    () => new BigPictureView(new WindowsWindowControl(), new WindowsProcessControl(), OpenLink, _log).CloseIfOpen()),
                 logging => logging.AddSerilog(_serilog!));
             await _agent.StartAsync();
             _log?.LogInformation("Companion API listening on {Urls}", string.Join(", ", _agent.Urls));
@@ -284,6 +293,13 @@ public partial class App : Application
     private async Task SetAllowTvSleepAsync(bool allow)
     {
         var next = _settings with { AllowTvSleep = allow };
+        await new JsonSettingsStore(_paths.SettingsFile, _loggerFactory!.CreateLogger<JsonSettingsStore>()).SaveAsync(next);
+        _settings = next;
+    }
+
+    private async Task FinishSetupAsync()
+    {
+        var next = _settings with { SetupDone = true };
         await new JsonSettingsStore(_paths.SettingsFile, _loggerFactory!.CreateLogger<JsonSettingsStore>()).SaveAsync(next);
         _settings = next;
     }
@@ -481,10 +497,8 @@ public partial class App : Application
 
         if (status == StreamingStatus.NotInstalled)
         {
-            var consent = MessageBox.Show(
-                Texts.Get("InstallConfirm"),
-                Texts.Get("InstallTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-            var result = await _installer.InstallAsync(consent);
+            // The guide says what will be installed right above the button that leads here.
+            var result = await _installer.InstallAsync(true);
             _log?.LogInformation("Streaming host install result: {Result}", result);
             if (result != InstallResult.Installed)
             {
@@ -501,10 +515,7 @@ public partial class App : Application
         }
         else if (status == StreamingStatus.NotManaged)
         {
-            var consent = MessageBox.Show(
-                Texts.Get("ManageConfirm"),
-                Texts.Get("ManageTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-            if (!consent) return Texts.Get("NothingChanged");
+            // The guide says what will be changed right above the button that leads here.
             _streaming.MarkManaged();
         }
 

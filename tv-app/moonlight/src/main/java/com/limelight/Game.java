@@ -94,6 +94,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
     private int lastButtonState = 0;
+    private static final float LYNK_TOUCHPAD_SPEED = 0.4f;
+    private float lynkRestX, lynkRestY;
 
     // Only 2 touches are supported
     private final TouchContext[] touchContextMap = new TouchContext[2];
@@ -147,6 +149,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView notificationOverlayView;
     private int requestedNotificationOverlayVisibility = View.GONE;
     private TextView performanceOverlayView;
+    private LynkDesktopLegend lynkLegend; // Lynk change (2026-12-27)
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -272,6 +275,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         notificationOverlayView = findViewById(R.id.notificationOverlay);
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
+        lynkLegend = LynkDesktopLegend.attach(this);
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
@@ -1541,6 +1545,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    // Lynk change (2026-12-27): see LynkDesktopLegend.
+    @Override
+    public void toggleLynkLegend() {
+        runOnUiThread(() -> { if (lynkLegend != null) lynkLegend.toggle(); });
+    }
+
+    @Override
+    public void onLynkMouseMode(boolean mouse) {
+        runOnUiThread(() -> { if (lynkLegend != null) lynkLegend.mouseMode(mouse); });
+    }
+
     @Override
     public void toggleKeyboard() {
         LimeLog.info("Toggling keyboard overlay");
@@ -1890,8 +1905,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // significantly different than before.
                 if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
                     // Send the deltas straight from the motion event
-                    short deltaX = (short)inputCaptureProvider.getRelativeAxisX(event);
-                    short deltaY = (short)inputCaptureProvider.getRelativeAxisY(event);
+                    float moveX = inputCaptureProvider.getRelativeAxisX(event);
+                    float moveY = inputCaptureProvider.getRelativeAxisY(event);
+                    // Lynk change (2026-12-27): a gamepad's touchpad is small, so one swipe crossed the whole screen.
+                    // The rest below one pixel is kept, or slow movements would be lost.
+                    if (prefConfig.lynkMouseFromStart && (deviceSources & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {
+                        moveX = moveX * LYNK_TOUCHPAD_SPEED + lynkRestX;
+                        moveY = moveY * LYNK_TOUCHPAD_SPEED + lynkRestY;
+                        lynkRestX = moveX - (short)moveX;
+                        lynkRestY = moveY - (short)moveY;
+                    }
+                    short deltaX = (short)moveX;
+                    short deltaY = (short)moveY;
 
                     if (deltaX != 0 || deltaY != 0) {
                         if (prefConfig.absoluteMouseMode) {

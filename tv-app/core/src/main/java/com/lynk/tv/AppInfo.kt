@@ -1,7 +1,7 @@
 package com.lynk.tv
 
 /** Version of host-api.openapi.yaml the Android apps are written against. */
-const val API_VERSION = "0.7.0"
+const val API_VERSION = "0.7.2"
 
 /** What the shared code has to know about the app it runs in. */
 data class AppInfo(

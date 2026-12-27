@@ -56,6 +56,7 @@ class FakePc(
 
     /** Whether another device has the stream; null is a PC from before contract 0.6.0. */
     @Volatile var streamingElsewhere: Boolean? = null
+    @Volatile var sessionQuery: String? = null
     var lastDeviceType: String? = null
 
     val fingerprint: String = PairingCrypto.sha256Hex(cert.certificate.encoded)
@@ -173,7 +174,7 @@ class FakePc(
                 }
             }
 
-            path == "/api/v1/streaming/session" -> when (streamingElsewhere) {
+            path == "/api/v1/streaming/session" -> when (streamingElsewhere.also { sessionQuery = ex.requestURI.query }) {
                 null -> error(ex, 404, "not_found")
                 true -> error(ex, 409, "host_streaming_elsewhere", retryable = true)
                 false -> reply(ex, 200, """{"status":"granted"}""")

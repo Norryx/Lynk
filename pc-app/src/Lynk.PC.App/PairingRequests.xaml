@@ -1,0 +1,36 @@
+<UserControl x:Class="Lynk.PC.App.PairingRequests"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Lynk.PC.App"
+             Focusable="False">
+    <ItemsControl ItemsSource="{Binding Pending}" Focusable="False">
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <Border Style="{StaticResource AccentCard}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel>
+                            <Border DockPanel.Dock="Right" Style="{StaticResource CodeBox}">
+                                <TextBlock Text="{Binding Code}" FontSize="34" FontWeight="Bold" FontFamily="Consolas"
+                                           Foreground="{StaticResource LynkAccent}" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{l:T PairingNew}" FontWeight="SemiBold" Foreground="{StaticResource LynkAccent}" />
+                                <TextBlock Text="{Binding DeviceName}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{l:T PairingCompare}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ExpiresIn}" Style="{StaticResource Muted}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button Content="{l:T Approve}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
+                                    Command="{Binding DataContext.ApproveCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding}" />
+                            <Button Content="{l:T Reject}" Padding="16,6" MinWidth="96"
+                                    Command="{Binding DataContext.RejectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

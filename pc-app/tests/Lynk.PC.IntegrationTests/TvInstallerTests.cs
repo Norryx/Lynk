@@ -20,6 +20,10 @@ public sealed class TvInstallerTests : IDisposable
     {
         public List<string> Calls { get; } = [];
         public string Services { get; set; } = "";
+        /// <summary>Answers for the first searches, before <see cref="Services"/>.</summary>
+        public Queue<string> EarlierServices { get; } = new();
+        public string Devices { get; set; } = "List of devices attached\n";
+        public string Addresses { get; set; } = "";
         public Queue<string> States { get; } = new();
         public string Connect { get; set; } = "connected to 192.168.1.20:5555";
         public string Features { get; set; } = "feature:android.software.leanback";
@@ -32,7 +36,9 @@ public sealed class TvInstallerTests : IDisposable
             Calls.Add(line);
             AdbResult result = line switch
             {
-                "mdns services" => new(0, Services),
+                "mdns services" => new(0, EarlierServices.Count > 0 ? EarlierServices.Dequeue() : Services),
+                "devices" => new(0, Devices),
+                _ when line.EndsWith("shell ip -4 addr") => new(0, Addresses),
                 _ when a[0] == "pair" => new(0, Pair),
                 _ when a[0] == "connect" => new(0, Connect),
                 _ when line.EndsWith("get-state") => new(0, States.Count > 0 ? States.Dequeue() : "device"),
@@ -44,7 +50,7 @@ public sealed class TvInstallerTests : IDisposable
         }
     }
 
-    private static TvInstaller Installer(FakeAdb adb) => new(adb, (_, _) => Task.CompletedTask) { ApprovalAttempts = 3 };
+    private static TvInstaller Installer(FakeAdb adb) => new(adb, (_, _) => Task.CompletedTask) { ApprovalAttempts = 3, AnnounceAttempts = 3 };
 
     [Fact]
     public async Task An_approved_tv_gets_the_app_and_it_is_started_then_disconnected()
@@ -73,6 +79,64 @@ public sealed class TvInstallerTests : IDisposable
         Assert.Equal(TvInstallResult.Installed, outcome.Result);
         Assert.Contains("pair 192.168.1.20:40001 123456", adb.Calls);
         Assert.Contains("connect 192.168.1.20:40002", adb.Calls);
+    }
+
+    private const string PairedWithName = "Successfully paired to 192.168.1.20:40001 [guid=adb-ABC123-xYz9]";
+    private const string Name = "adb-ABC123-xYz9._adb-tls-connect._tcp";
+
+    [Fact]
+    public async Task After_pairing_the_connection_adb_made_itself_is_used()
+    {
+        var adb = new FakeAdb { Pair = PairedWithName, Devices = $"List of devices attached\nR5X\tdevice\n{Name}\tdevice\r\n" };
+
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20:40001", "123456", Apps);
+
+        Assert.Equal(TvInstallResult.Installed, outcome.Result);
+        Assert.Contains($"-s {Name} install -r {_apk}", adb.Calls);
+        Assert.DoesNotContain(adb.Calls, c => c.StartsWith("connect "));
+    }
+
+    [Fact]
+    public async Task After_pairing_the_port_may_be_announced_late()
+    {
+        var adb = new FakeAdb { Pair = PairedWithName, Services = "adb-X\t_adb-tls-connect._tcp\t192.168.1.20:40002" };
+        adb.EarlierServices.Enqueue("");
+        adb.EarlierServices.Enqueue("");
+
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20:40001", "123456", Apps);
+
+        Assert.Equal(TvInstallResult.Installed, outcome.Result);
+        Assert.Contains("connect 192.168.1.20:40002", adb.Calls);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("adb-ABC123-xYz9._adb-tls-connect._tcp\toffline")]
+    [InlineData("adb-OTHER-1._adb-tls-connect._tcp\tdevice")]
+    public async Task After_pairing_an_unknown_port_is_asked_for_instead_of_guessed(string device)
+    {
+        var adb = new FakeAdb { Pair = PairedWithName, Devices = "List of devices attached\n" + device };
+
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20:40001", "123456", Apps);
+
+        Assert.Equal(TvInstallResult.ConnectPortNeeded, outcome.Result);
+        Assert.DoesNotContain(adb.Calls, c => c.Contains(":5555") || c.Contains(" install "));
+    }
+
+    [Theory]
+    [InlineData("    inet 192.168.1.20/24 brd 192.168.1.255", true)]
+    [InlineData("    inet 192.168.1.201/24 brd 192.168.1.255", false)]
+    public async Task A_device_connected_earlier_is_used_only_when_it_has_the_address(string addresses, bool same)
+    {
+        var adb = new FakeAdb { Devices = $"List of devices attached\n{Name}\tdevice", Addresses = addresses };
+
+        var outcome = await Installer(adb).InstallAsync("192.168.1.20", null, Apps);
+
+        Assert.Equal(TvInstallResult.Installed, outcome.Result);
+        Assert.Equal(same, adb.Calls.Contains($"-s {Name} install -r {_apk}"));
+        Assert.Equal(!same, adb.Calls.Contains("connect 192.168.1.20:5555"));
+        // A connection Lynk did not make is left as it was.
+        Assert.DoesNotContain($"disconnect {Name}", adb.Calls);
     }
 
     [Fact]

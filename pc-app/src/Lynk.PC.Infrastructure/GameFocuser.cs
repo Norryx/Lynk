@@ -20,6 +20,8 @@ public interface IWindowControl
 
     /// <summary>The window's class, to tell in the log which window it was.</summary>
     string ClassOf(nint handle);
+
+    string TitleOf(nint handle) => "";
 }
 
 /// <summary>
@@ -175,6 +177,15 @@ public sealed partial class WindowsWindowControl : IWindowControl
     {
         var name = new char[256];
         return new string(name, 0, GetClassName(handle, name, name.Length));
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetWindowText(nint window, [Out] char[] text, int size);
+
+    public string TitleOf(nint handle)
+    {
+        var text = new char[256];
+        return new string(text, 0, GetWindowText(handle, text, text.Length));
     }
 
     private static void PressEscape()

@@ -13,7 +13,7 @@ namespace Lynk.PC.Infrastructure;
 public static partial class GameScanners
 {
     public static IReadOnlyList<IGameScanner> CreateDefault(ILogger? logger = null) =>
-        [new SteamScanner(logger), new EpicScanner(logger), new GogScanner(logger), new RockstarScanner()];
+        [new SteamScanner(logger), new EpicScanner(logger), new GogScanner(logger), new RockstarScanner(), new BuiltInScanner()];
 
     public static IReadOnlyList<GameScanResult> ScanAll(IEnumerable<IGameScanner> scanners, ILogger? logger = null)
     {
@@ -141,6 +141,9 @@ public static partial class GameScanners
             => game.Source == "steam" && game.ExternalId is { Length: > 0 and <= 12 } id && id.All(char.IsAsciiDigit) ? id : null;
 
         private string? Root => steamRoot ?? SteamScanner.FindRoot();
+
+        /// <summary>The Steam client itself, null when it is not installed.</summary>
+        public string? Program => Root is { } root && File.Exists(Path.Combine(root, "steam.exe")) ? Path.Combine(root, "steam.exe") : null;
 
         public GameUpdate? Read(GameEntry game)
         {

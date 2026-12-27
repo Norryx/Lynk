@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="legend_playstation">Ovládání plochy\n\nTouchpad nebo levá páčka: pohyb myši\nStisk touchpadu nebo křížek (✕): kliknutí\nKolečko (○): pravé tlačítko\nPravá páčka: posouvání\nTrojúhelník (△): skrýt nebo zobrazit nápovědu\nPodržet Options (malé tlačítko vpravo od touchpadu): myš nebo ovladač</string>
+    <string name="legend_other">Ovládání plochy\n\nLevá páčka: pohyb myši\nA: kliknutí\nB: pravé tlačítko\nPravá páčka: posouvání\nY: skrýt nebo zobrazit nápovědu\nPodržet Start (malé tlačítko vpravo od středu): myš nebo ovladač</string>
+    <string name="legend_gamepad_playstation">Teď je to běžný ovladač. Myš vrátíte podržením Options na vteřinu.</string>
+    <string name="legend_gamepad_other">Teď je to běžný ovladač. Myš vrátíte podržením Start na vteřinu.</string>
+</resources>

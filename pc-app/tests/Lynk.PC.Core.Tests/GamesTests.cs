@@ -347,6 +347,22 @@ public class LaunchServiceTests
 public class SunshineAppMapperTests
 {
     [Fact]
+    public void The_desktop_has_no_command_so_nothing_is_started()
+    {
+        var app = SunshineAppMapper.Map(new GameEntry("1", "Windows desktop", GameKind.Desktop, "", Source: "lynk", ExternalId: "desktop"));
+
+        Assert.Equal(["name", "uuid"], app.Select(p => p.Key));
+    }
+
+    [Fact]
+    public void The_desktop_never_carries_something_to_run()
+    {
+        Assert.Equal(GameValidationError.None, GameValidator.Validate("Desktop", GameKind.Desktop, ""));
+        Assert.NotEqual(GameValidationError.None, GameValidator.Validate("Desktop", GameKind.Desktop, @"C:\Windows\System32\cmd.exe"));
+        Assert.NotEqual(GameValidationError.None, GameValidator.Validate("Desktop", GameKind.Desktop, null));
+    }
+
+    [Fact]
     public void Executable_maps_to_cmd_and_working_dir()
     {
         var app = SunshineAppMapper.Map(new GameEntry("1", "Doom", GameKind.Executable, @"C:\Games\Doom\doom.exe"));

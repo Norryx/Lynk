@@ -184,4 +184,7 @@
     <string name="sleep_failed">Počítač se nepodařilo uspat. Zkuste to znovu, nebo ho nechte zapnutý.</string>
     <string name="sleep_busy">Počítač je zaneprázdněný: spouští se hra nebo běží přenos.</string>
     <string name="notice_sleeping">Počítač se uspává.</string>
+    <string name="library_quick_start">Rychlé spuštění</string>
+    <string name="library_desktop">Plocha Windows</string>
+    <string name="library_recent">Naposled hrané</string>
 </resources>

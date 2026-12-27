@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="legend_playstation">Desktop controls\n\nTouchpad or left stick: move the mouse\nPress the touchpad or Cross (✕): click\nCircle (○): right click\nRight stick: scroll\nTriangle (△): hide or show this help\nHold Options (small button right of the touchpad): mouse or gamepad</string>
+    <string name="legend_other">Desktop controls\n\nLeft stick: move the mouse\nA: click\nB: right click\nRight stick: scroll\nY: hide or show this help\nHold Start (small button right of the middle): mouse or gamepad</string>
+    <string name="legend_gamepad_playstation">The controller is a gamepad now. Hold Options for a second to get the mouse back.</string>
+    <string name="legend_gamepad_other">The controller is a gamepad now. Hold Start for a second to get the mouse back.</string>
+</resources>

@@ -5,6 +5,7 @@
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
     
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <SolidColorBrush x:Key="LynkBackground" Color="#0B0F17" />
         <SolidColorBrush x:Key="LynkCard" Color="#131A27" />
         <SolidColorBrush x:Key="LynkCardBorder" Color="#273244" />
@@ -63,6 +64,15 @@
         </Style>
         <Style x:Key="Muted" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource LynkMuted}" />
+        </Style>
+        <!-- A result line that takes no room until there is something to say. -->
+        <Style x:Key="Message" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="PageTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="18" />

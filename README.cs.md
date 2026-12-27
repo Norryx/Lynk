@@ -34,13 +34,13 @@ Z [posledního vydání](https://github.com/Norryx/Lynk/releases/latest):
 
 1. Spusťte `.msi`. Zatím není digitálně podepsané, takže Windows může varovat: zvolte **Další informace** a **Přesto spustit**.
 2. Otevřete **Lynk** z nabídky Start.
-3. Na stránce **Přehled** zvolte **Nainstalovat a nastavit**. Lynk stáhne součást pro přenos obrazu a ovladač pro gamepad. Windows se dvakrát zeptá na oprávnění správce.
+3. Otevře se **Průvodce**. Projděte jeho tři kroky: zapnutí přenosu obrazu, připojení zařízení a poslední volby. Windows se dvakrát zeptá na oprávnění správce.
 
 Pokud používáte `.zip` a zeptá se Brána firewall, povolte Lynk v **privátních sítích**.
 
 ### 2. Na televizi, telefonu nebo tabletu
 
-**Z počítače (nejjednodušší):** v Lynku otevřete **Zařízení a napájení**, zvolte **Přidat zařízení** a postupujte podle kroků. Na zařízení zapnete bezdrátové ladění, opíšete adresu a kód a Lynk nainstaluje správnou aplikaci. Ladění pak zase vypněte.
+**Z počítače (nejjednodušší):** v Lynku otevřete **Zařízení**, zvolte **Přidat zařízení** a postupujte podle kroků. Na zařízení zapnete bezdrátové ladění, opíšete adresu a kód a Lynk nainstaluje správnou aplikaci. Ladění pak zase vypněte.
 
 **Ručně:** stáhněte si do zařízení správné APK, otevřete ho a povolte instalaci z tohoto zdroje.
 
@@ -48,14 +48,14 @@ Pokud používáte `.zip` a zeptá se Brána firewall, povolte Lynk v **privátn
 
 1. Otevřete Lynk na zařízení a vyberte svůj počítač.
 2. Porovnejte kód na obou obrazovkách a na počítači ho potvrďte, jen když je stejný.
-3. Vyberte hru. Pokud některá chybí, přidejte ji na počítači v **Knihovně her**.
+3. Vyberte hru. Pokud některá chybí, přidejte ji na počítači v **Knihovně her**. Spustit jde i **Steam Big Picture** a **Plochu Windows**, kde ovladač hýbe myší levou páčkou nebo touchpadem.
 
 Streamovat jde vždy jen na jedno zařízení.
 
 ## Tipy
 
 - **Obraz se trhá:** v **Kvalitě obrazu** začněte na 1080p, 60 FPS a 20 Mb/s a zvyšujte vždy jen jednu věc.
-- **Černé pruhy na telefonu:** na počítači v **Zařízení a napájení** zvolte u telefonu **Povolit tuto velikost** a potom v **Kvalitě obrazu** vyberte vlastní velikost telefonu.
+- **Černé pruhy na telefonu:** na počítači v **Zařízení** zvolte u telefonu **Povolit tuto velikost** a potom v **Kvalitě obrazu** vyberte vlastní velikost telefonu.
 - **Počítač se nenašel:** zkontrolujte, že jsou obě zařízení ve stejné síti, že ji má Windows nastavenou jako **privátní** a že místní zařízení neblokuje VPN. Adresu počítače jde zadat i ručně.
 - **Probouzení počítače:** zapněte **Spouštět Lynk při startu Windows** a podle potřeby Wake-on-LAN v BIOSu.
 - **Aktualizace:** nainstalujte nové `.msi` přes staré a zařízení aktualizujte přes **Přidat zařízení**.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lynk Host Companion API
-  version: 0.7.0
+  version: 0.7.2
   description: >
     Local control-plane contract between the Android TV app and the Windows PC companion.
     Video and controller streaming do not use this API; they use the Moonlight/Sunshine stack.
@@ -139,6 +139,8 @@ components:
         running: { type: [boolean, "null"], description: "Only on `GET /games/{gameId}`: whether the game's programs are running on the PC now. Null when the PC cannot tell, and in the list. Added in 0.4.6." }
         controllerSupport: { type: [string, "null"], enum: [full, partial, null], description: "Controller support as the game's launcher states it (Steam). Null when the PC cannot tell, which includes games without any. Added in 0.4.7; absent means null." }
         closing: { type: boolean, description: "Only meaningful on `GET /games/{gameId}`: the programs run but none has a window, because the game is closing or still starting. Poll until it is false before trusting `running`. Added in 0.4.6." }
+        desktop: { type: boolean, description: "The entry is the PC's desktop, not a game: nothing is started and it is controlled with a mouse. Added in 0.7.1; absent means false." }
+        bigPicture: { type: boolean, description: "The entry is Steam Big Picture, not a game; a device may offer it apart from the games. Added in 0.7.2; absent means false." }
     LaunchStatus:
       type: object
       required: [launchId, gameId, state, errorCode]
@@ -444,7 +446,8 @@ paths:
         link to the launcher. Steam games are matched by the programs running from their install folder (taken from the
         launcher's manifest), programs added by path by exactly that program. Programs get a polite close request first and
         are ended if they ignore it. Services and Lynk itself are never touched. `unsupported` means Lynk cannot tell which
-        programs belong to this game (for example an Epic or GOG link), and nothing was closed.
+        programs belong to this game (for example an Epic or GOG link), and nothing was closed. For the desktop the answer is
+        `not_running`; for Steam Big Picture only its full screen view is closed, Steam keeps running.
       parameters:
         - name: gameId
           in: path
@@ -560,6 +563,12 @@ paths:
         The PC streams to one device at a time. The permission is held for about 30 seconds until the stream starts, and
         ends with the stream. The device that has it may ask again. While it is refused, launching and stopping games is
         refused the same way. A PC older than 0.6.0 answers 404; the device then streams without asking. No request body is read.
+      parameters:
+        - name: game
+          in: query
+          required: false
+          description: Id of the game about to be streamed. The PC notes it as played now (`lastPlayedAt`); an unknown id is ignored. For the desktop, an open Steam Big Picture is closed first. Added in 0.7.2.
+          schema: { type: string }
       responses:
         "200":
           description: This device may stream now

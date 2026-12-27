@@ -9,6 +9,9 @@ public enum GameKind
 
     /// <summary>A launcher link such as steam://rungameid/..., handed to the Windows shell.</summary>
     Uri,
+
+    /// <summary>The PC's screen itself. Nothing is started and the target is empty.</summary>
+    Desktop,
 }
 
 /// <summary>
@@ -16,13 +19,20 @@ public enum GameKind
 /// sent to a TV; the TV refers to a game by <see cref="Id"/> alone.
 /// </summary>
 /// <remarks>
-/// <see cref="Source"/> is null for a game the user added by hand and a launcher name ("steam", "epic", "gog", "rockstar") for one Lynk
-/// found; <see cref="ExternalId"/> is that launcher's own id for it. A <see cref="Hidden"/> game stays in the list but is
+/// <see cref="Source"/> is null for a game the user added by hand, a launcher name ("steam", "epic", "gog", "rockstar") for one Lynk
+/// found and <see cref="BuiltInSource"/> for what Lynk itself offers; <see cref="ExternalId"/> is that launcher's own id for it. A <see cref="Hidden"/> game stays in the list but is
 /// invisible to the TV and absent from the streaming host.
 /// </remarks>
 public sealed record GameEntry(
     string Id, string Title, GameKind Kind, string Target, DateTimeOffset? LastPlayedAt = null,
-    string? Source = null, string? ExternalId = null, bool Hidden = false);
+    string? Source = null, string? ExternalId = null, bool Hidden = false)
+{
+    public const string BuiltInSource = "lynk";
+    public const string BigPictureId = "bigpicture";
+    public const string DesktopId = "desktop";
+
+    public bool IsBigPicture => Source == BuiltInSource && ExternalId == BigPictureId;
+}
 
 /// <summary>A game found in a launcher's own files. Nothing here is trusted until <see cref="GameValidator"/> accepts it.</summary>
 public sealed record DiscoveredGame(string Source, string ExternalId, string Title, GameKind Kind, string Target, GameUpdate? Update = null);
@@ -133,6 +143,7 @@ public static class GameValidator
         {
             GameKind.Executable => ValidatePath(target, fileExists ?? File.Exists),
             GameKind.Uri => ValidateUri(target),
+            GameKind.Desktop => target == "" ? GameValidationError.None : GameValidationError.InvalidUri,
             _ => GameValidationError.InvalidUri,
         };
     }
@@ -206,9 +217,9 @@ public sealed class GameCatalog
     /// <summary>A visible entry by id. A hidden game is treated as absent so the TV cannot start it by guessing its id.</summary>
     public GameEntry? Find(string? id) => id is null ? null : _games.FirstOrDefault(g => g.Id == id && !g.Hidden);
 
-    /// <summary>True when the entry can be started right now (a program must still exist; links are assumed fine).</summary>
+    /// <summary>True when the entry can be started right now (a program must still exist; links and the desktop are assumed fine).</summary>
     public bool IsLaunchable(GameEntry game) =>
-        game.Kind == GameKind.Uri || _fileExists(game.Target);
+        game.Kind != GameKind.Executable || _fileExists(game.Target);
 
     /// <summary>Re-checks an entry with the same rules used when it was added (the file may have vanished since).</summary>
     public bool Revalidate(GameEntry game) =>

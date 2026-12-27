@@ -52,7 +52,8 @@ public sealed record CompanionApiOptions(
     PcSleep? Sleep = null,
     DeviceActivity? Activity = null,
     StreamGate? Gate = null,
-    Func<string, ScreenSize, bool>? ReportScreen = null);
+    Func<string, ScreenSize, bool>? ReportScreen = null,
+    Action? ClearDesktop = null);
 
 /// <summary>
 /// The per-user companion API, HTTPS only with the host identity certificate. Requests from
@@ -188,6 +189,8 @@ public static class CompanionApi
             running,
             closing,
             controllerSupport = o.Controllers?.Of(g),
+            desktop = g.Kind == GameKind.Desktop,
+            bigPicture = g.IsBigPicture,
         };
 
         authed.MapGet("/games", () => Results.Json(new
@@ -260,8 +263,18 @@ public static class CompanionApi
         });
 
         // The device asks right before it connects to the streaming host, which itself would let several devices in.
-        authed.MapPost("/streaming/session", (HttpContext ctx) =>
-            o.Gate?.TryBegin(CallerId(ctx)) == false ? StreamingElsewhere() : Results.Json(new { status = "granted" }));
+        authed.MapPost("/streaming/session", async (string? game, HttpContext ctx) =>
+        {
+            if (o.Gate?.TryBegin(CallerId(ctx)) == false) return StreamingElsewhere();
+            // A streamed game is started by the streaming host, so this is where Lynk learns that it is played.
+            if (o.Games.Find(game) is { } played)
+            {
+                try { await o.Games.MarkPlayedAsync(played.Id, DateTimeOffset.UtcNow).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a failed note must not stop the stream */ }
+                if (played.Kind == GameKind.Desktop) o.ClearDesktop?.Invoke();
+            }
+            return Results.Json(new { status = "granted" });
+        });
 
         // Fixed size and one at a time: it only lets a paired TV time the link, it is not a general download.
         var networkTest = new SemaphoreSlim(1, 1);

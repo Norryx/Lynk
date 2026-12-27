@@ -56,7 +56,14 @@ data class GameDto(
     val running: Boolean? = null,
     /** Its programs run without a window: closing, or still starting (contract 0.4.6). */
     val closing: Boolean = false,
-)
+    /** The PC's desktop instead of a game: nothing to start, controlled with a mouse (contract 0.7.1). */
+    val desktop: Boolean = false,
+    /** Steam Big Picture instead of a game (contract 0.7.2). */
+    val bigPicture: Boolean = false,
+) {
+    /** False for what is offered apart from the games and is simply left, never closed: the desktop and Big Picture. */
+    val isGame: Boolean get() = !desktop && !bigPicture
+}
 
 @Serializable
 data class GamesDto(val items: List<GameDto> = emptyList())
@@ -191,9 +198,12 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
     suspend fun pairStreaming(credential: String, pin: String): ApiResult<Unit> =
         post(listOf("streaming", "pairing"), buildJsonObject { put("pin", pin) }, credential, longCall) { }
 
-    /** Asks for the stream; the PC gives it to one device at a time (contract 0.6.0, an older PC answers 404). */
-    suspend fun beginStream(credential: String): ApiResult<Unit> =
-        post(listOf("streaming", "session"), null, credential) { }
+    /**
+     * Asks for the stream; the PC gives it to one device at a time (contract 0.6.0, an older PC answers 404). The PC notes
+     * [gameId] as played now (contract 0.7.2), because it does not start a streamed game itself.
+     */
+    suspend fun beginStream(credential: String, gameId: String): ApiResult<Unit> =
+        post(listOf("streaming", "session"), null, credential, query = "game" to gameId) { }
 
     suspend fun startPairing(deviceName: String, commit: String, claimSecretHash: String, deviceType: String = "tv"): ApiResult<StartResponse> =
         post(listOf("pairing", "challenges"), buildJsonObject {
@@ -220,7 +230,7 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
         path: List<String>, credential: String?, query: Pair<String, String>? = null, parse: (String) -> T,
     ): ApiResult<T> =
         execute(
-            Request.Builder().url(urlOf(path).newBuilder().apply { query?.let { addQueryParameter(it.first, it.second) } }.build()).apply {
+            Request.Builder().url(urlOf(path, query)).apply {
                 if (credential != null) header("Authorization", "Bearer $credential")
             }.build(),
             client,
@@ -228,10 +238,11 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
         )
 
     private suspend fun <T> post(
-        path: List<String>, body: JsonObject?, credential: String? = null, caller: OkHttpClient = client, parse: (String) -> T,
+        path: List<String>, body: JsonObject?, credential: String? = null, caller: OkHttpClient = client,
+        query: Pair<String, String>? = null, parse: (String) -> T,
     ): ApiResult<T> =
         execute(
-            Request.Builder().url(urlOf(path))
+            Request.Builder().url(urlOf(path, query))
                 .post((body?.toString() ?: "").toRequestBody(mediaType)).apply {
                     if (credential != null) header("Authorization", "Bearer $credential")
                 }.build(),
@@ -262,8 +273,11 @@ class HostApi(private val client: OkHttpClient, private val base: HttpUrl) {
         }
 
     /** Each segment is encoded on its own, so an id containing a slash cannot change the route. */
-    private fun urlOf(segments: List<String>): HttpUrl =
-        base.newBuilder().addPathSegments("api/v1").apply { segments.forEach { addPathSegment(it) } }.build()
+    private fun urlOf(segments: List<String>, query: Pair<String, String>? = null): HttpUrl =
+        base.newBuilder().addPathSegments("api/v1").apply {
+            segments.forEach { addPathSegment(it) }
+            query?.let { addQueryParameter(it.first, it.second) }
+        }.build()
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 

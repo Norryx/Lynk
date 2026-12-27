@@ -1,0 +1,80 @@
+<UserControl x:Class="Lynk.PC.App.AddDevicePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Lynk.PC.App"
+             Focusable="False">
+    <Border Style="{StaticResource Card}" Margin="0,0,0,12"
+            Visibility="{Binding AddDevice.IsOpen, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+        <StackPanel DataContext="{Binding AddDevice}">
+            <StackPanel Visibility="{Binding NeedsTools, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
+                <TextBlock Text="{l:T AddNeedsTools}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="{l:T AddDownload}" Padding="12,4" Command="{Binding DownloadToolsCommand}" />
+                    <Button Content="{l:T AddLicense}" Padding="12,4" Margin="8,0,0,0" Command="{Binding OpenLicenseCommand}" />
+                </StackPanel>
+            </StackPanel>
+
+            <TextBlock Text="{Binding PageText}" Style="{StaticResource Muted}">
+                <TextBlock.Visibility>
+                    <Binding Path="HasTools" Converter="{StaticResource BoolToVis}" />
+                </TextBlock.Visibility>
+            </TextBlock>
+            <StackPanel Visibility="{Binding OnUnlock, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                <TextBlock Text="{l:T AddHow1Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{l:T AddHow1Text}" TextWrapping="Wrap" Margin="0,6,0,0" />
+            </StackPanel>
+            <StackPanel Visibility="{Binding OnDebugging, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                <TextBlock Text="{l:T AddHow2Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{l:T AddHow2Text}" TextWrapping="Wrap" Margin="0,6,0,0" />
+            </StackPanel>
+            <StackPanel Visibility="{Binding OnCode, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
+                <TextBlock Text="{l:T AddHow3Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{l:T AddHow3Text}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                <WrapPanel Margin="0,8,0,0">
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Text="{l:T AddAddress}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MaxLength="21" Padding="6,5" FontSize="16"
+                                 Width="220" AutomationProperties.Name="{l:T AddAddress}" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Text="{l:T AddCode}" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" MaxLength="6" Padding="6,5" FontSize="16"
+                                 Width="180" AutomationProperties.Name="{l:T AddCode}" />
+                    </StackPanel>
+                    <Button Content="{l:T AddSearch}" Padding="12,4" VerticalAlignment="Bottom" Command="{Binding SearchCommand}" />
+                </WrapPanel>
+                <ListBox ItemsSource="{Binding Found}" SelectedItem="{Binding Selected}" DisplayMemberPath="Label"
+                         Margin="0,8,0,0" MaxHeight="140" AutomationProperties.Name="{l:T AddFound}">
+                    <ListBox.Style>
+                        <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                            <Style.Triggers>
+                                <Trigger Property="HasItems" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.Style>
+                </ListBox>
+                <TextBlock Text="{l:T AddHow4Older}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button Content="{l:T SetupBack}" Command="{Binding BackCommand}" Padding="16,6" MinWidth="96" Margin="0,0,8,0"
+                        Visibility="{Binding CanGoBack, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{l:T AddDone}" Command="{Binding NextCommand}" Style="{StaticResource PrimaryButton}"
+                        Visibility="{Binding CanGoNext, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{l:T AddInstall}" Command="{Binding InstallCommand}" Style="{StaticResource PrimaryButton}"
+                        Visibility="{Binding OnCode, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+
+            <StackPanel Visibility="{Binding NeedsApk, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
+                <TextBlock Text="{l:T AddResult_NoApkHint}" TextWrapping="Wrap" />
+                <Button Content="{l:T AddChooseApk}" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"
+                        Command="{Binding ChooseApkCommand}" />
+            </StackPanel>
+            <ProgressBar IsIndeterminate="True" Height="4" Margin="0,12,0,0"
+                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+            <TextBlock Text="{Binding Message}" Style="{StaticResource Message}" Margin="0,8,0,0"
+                       AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lynk.PC.Core;
 using Lynk.PC.Infrastructure;
+using Microsoft.Extensions.Logging;
 
 namespace Lynk.PC.App;
 
@@ -16,7 +17,8 @@ public sealed partial class AddDeviceViewModel(
     AndroidApps bundled,
     Func<string?> pickApk,
     Func<string, bool> confirm,
-    Action<string> openLink) : ObservableObject
+    Action<string> openLink,
+    ILogger? logger = null) : ObservableObject
 {
     private AndroidApps _apps = bundled;
     private bool _missingIsTv;
@@ -24,7 +26,38 @@ public sealed partial class AddDeviceViewModel(
     public ObservableCollection<FoundTv> Found { get; } = [];
     [ObservableProperty] private bool _isOpen;
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private bool _needsTools;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTools), nameof(OnUnlock), nameof(OnDebugging), nameof(OnCode), nameof(CanGoBack), nameof(CanGoNext))]
+    private bool _needsTools;
+
+    /// <summary>1 unlock developer options, 2 turn on debugging, 3 type in the code and install.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OnUnlock), nameof(OnDebugging), nameof(OnCode), nameof(CanGoBack), nameof(CanGoNext), nameof(PageText))]
+    private int _page = 1;
+
+    public const int LastPage = 3;
+    public bool HasTools => !NeedsTools;
+    public bool OnUnlock => !NeedsTools && Page == 1;
+    public bool OnDebugging => !NeedsTools && Page == 2;
+    public bool OnCode => !NeedsTools && Page == LastPage;
+    public bool CanGoBack => !NeedsTools && Page > 1;
+    public bool CanGoNext => !NeedsTools && Page < LastPage;
+    public string PageText => Texts.Get("AddPage", Page, LastPage);
+
+    [RelayCommand]
+    private void Back()
+    {
+        if (CanGoBack) Page--;
+    }
+
+    [RelayCommand]
+    private async Task NextAsync()
+    {
+        if (!CanGoNext) return;
+        Page++;
+        // The device announces itself only once debugging is on, so there is no point in looking earlier.
+        if (OnCode) await SearchAsync();
+    }
     [ObservableProperty] private bool _needsApk;
     [ObservableProperty] private string _address = "";
     [ObservableProperty] private string _code = "";
@@ -37,15 +70,16 @@ public sealed partial class AddDeviceViewModel(
     }
 
     private TvInstaller? Installer() =>
-        AdbTool.Find(lynkRoot) is { } adb ? new TvInstaller(new AdbProcessRunner(adb)) : null;
+        AdbTool.Find(lynkRoot) is { } adb ? new TvInstaller(new AdbProcessRunner(adb), logger: logger) : null;
 
     [RelayCommand]
-    private async Task ToggleAsync()
+    private void Toggle()
     {
         IsOpen = !IsOpen;
         if (!IsOpen) return;
+        Page = 1;
+        Message = "";
         NeedsTools = AdbTool.Find(lynkRoot) is null;
-        if (!NeedsTools) await SearchAsync();
     }
 
     [RelayCommand]
@@ -79,7 +113,6 @@ public sealed partial class AddDeviceViewModel(
             NeedsTools = AdbTool.Find(lynkRoot) is null;
             Message = "";
         });
-        if (!NeedsTools) await SearchAsync();
     }
 
     [RelayCommand]

@@ -5,48 +5,20 @@
         Title="Lynk" Icon="Assets/lynk.ico" Width="940" Height="700" MinWidth="760" MinHeight="520"
         Background="{StaticResource LynkBackground}"
         WindowStartupLocation="CenterScreen">
-    <Window.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis" />
-    </Window.Resources>
-
     <TabControl Margin="20" Style="{StaticResource SideNavigation}" ItemContainerStyle="{StaticResource SideNavigationItem}"
                 SelectedIndex="{Binding SelectedPage}">
+
+        <!-- Setup -->
+        <TabItem Header="{l:T TabSetup}">
+            <l:SetupPage />
+        </TabItem>
 
         <!-- Overview -->
         <TabItem Header="{l:T TabOverview}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="4,0,12,0">
 
-                    <ItemsControl ItemsSource="{Binding Pending}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource AccentCard}" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <Border DockPanel.Dock="Right" Style="{StaticResource CodeBox}">
-                                                <TextBlock Text="{Binding Code}" FontSize="34" FontWeight="Bold" FontFamily="Consolas"
-                                                           Foreground="{StaticResource LynkAccent}" />
-                                            </Border>
-                                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock Text="{l:T PairingNew}" FontWeight="SemiBold" Foreground="{StaticResource LynkAccent}" />
-                                                <TextBlock Text="{Binding DeviceName}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{l:T PairingCompare}" TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding ExpiresIn}" Style="{StaticResource Muted}" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                            <Button Content="{l:T Approve}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
-                                                    Command="{Binding DataContext.ApproveCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
-                                            <Button Content="{l:T Reject}" Padding="16,6" MinWidth="96"
-                                                    Command="{Binding DataContext.RejectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <l:PairingRequests />
 
                     <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                         <DockPanel>
@@ -63,15 +35,17 @@
                         </DockPanel>
                     </Border>
 
-                    <DockPanel Margin="0,0,0,8">
-                        <Button DockPanel.Dock="Right" Content="{l:T CheckAgain}" Command="{Binding RunChecksCommand}" Padding="12,3" />
-                        <ContentControl DockPanel.Dock="Right" Content="{Binding ChecksLevel}" Style="{StaticResource LevelSymbol}"
-                                        Margin="8,0,12,0" />
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding ChecksSummary}" VerticalAlignment="Center" FontWeight="SemiBold" />
-                        <TextBlock Text="{l:T Readiness}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
-                    </DockPanel>
+                    <!-- Setup that is still needed is never hidden inside the details. -->
+                    <Border Style="{StaticResource AccentCard}" Margin="0,0,0,12"
+                            Visibility="{Binding NeedsSetup, Converter={StaticResource BoolToVis}}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{l:T SetupOpen}" Command="{Binding OpenSetupCommand}"
+                                    Style="{StaticResource PrimaryButton}" Margin="16,0,0,0" />
+                            <TextBlock Text="{l:T SetupRemaining}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
 
-                    <ItemsControl ItemsSource="{Binding Checks}" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding OpenChecks}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="14,10">
@@ -87,41 +61,37 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-
-                    <!-- Setup that is still needed is never hidden inside the details. -->
-                    <StackPanel Margin="0,8,0,0">
-                        <TextBlock Text="{Binding StreamingText}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                        <Button Content="{Binding StreamingActionText}" Command="{Binding StreamingActionCommand}"
-                                Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,8,0,0"
-                                Visibility="{Binding HasStreamingAction, Converter={StaticResource BoolToVis}}" />
-                        <TextBlock Text="{Binding SetupMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                    </StackPanel>
+                    <TextBlock Text="{Binding SetupMessage}" Style="{StaticResource Message}" AutomationProperties.LiveSetting="Polite" />
 
                     <Expander Header="{l:T TechnicalDetails}" Margin="0,16,0,0" HorizontalAlignment="Stretch">
                         <StackPanel Margin="4,8">
-                            <TextBlock Text="{l:T ConnectionDetails}" FontWeight="SemiBold" />
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Content="{l:T CheckAgain}" Command="{Binding RunChecksCommand}" Padding="12,3" />
+                                <ContentControl DockPanel.Dock="Right" Content="{Binding ChecksLevel}" Style="{StaticResource LevelSymbol}"
+                                                Margin="8,0,12,0" />
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding ChecksSummary}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                <TextBlock Text="{l:T Readiness}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Checks}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="14,10">
+                                            <DockPanel>
+                                                <ContentControl DockPanel.Dock="Right" Content="{Binding Level}" Style="{StaticResource LevelSymbol}"
+                                                                Margin="12,0,0,0" AutomationProperties.Name="{Binding Status}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{l:T ConnectionDetails}" Margin="0,12,0,0" FontWeight="SemiBold" />
                             <TextBlock TextWrapping="Wrap" Style="{StaticResource Muted}" Text="{l:T ConnectionHelp}" />
                             <TextBox Text="{Binding ConnectionDetails, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                                      Margin="0,4,0,0" BorderThickness="0" Background="Transparent" FontFamily="Consolas" />
-
-                            <StackPanel Margin="0,12,0,0" Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="{l:T LinkSpeed}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                                <TextBlock Text="{Binding LinkSpeedText}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
-                                <ComboBox ItemsSource="{Binding LinkSpeeds}" SelectedItem="{Binding SelectedLinkSpeed}" DisplayMemberPath="Label"
-                                          IsEnabled="{Binding LinkSpeedSupported}" HorizontalAlignment="Left" MinWidth="320" Margin="0,8,0,0"
-                                          AutomationProperties.Name="{l:T LinkSpeed}" />
-                                <Button Content="{l:T ApplySpeed}" Command="{Binding ApplyLinkSpeedCommand}" IsEnabled="{Binding LinkSpeedSupported}"
-                                        HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,16" />
-                                <TextBlock TextWrapping="Wrap" Style="{StaticResource Muted}" Text="{l:T AdminHelp}" />
-                                <WrapPanel Margin="0,8,0,0">
-                                    <Button Content="{l:T OpenAdmin}" Command="{Binding OpenStreamingAdminPageCommand}" Padding="16,4" Margin="0,0,8,8" />
-                                    <Button Content="{l:T ToggleLogin}" Command="{Binding ToggleLoginCommand}" Padding="16,4" Margin="0,0,8,8" />
-                                    <Button Content="{l:T CopyPassword}" Command="{Binding CopyPasswordCommand}" Padding="16,4" Margin="0,0,0,8" />
-                                </WrapPanel>
-                                <TextBox Text="{Binding LoginText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                                         AutomationProperties.Name="{l:T StreamingSignIn}"
-                                         Visibility="{Binding LoginVisible, Converter={StaticResource BoolToVis}}" />
-                            </StackPanel>
                         </StackPanel>
                     </Expander>
                 </StackPanel>
@@ -161,7 +131,7 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="{Binding GameMessage}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding GameMessage}" Style="{StaticResource Message}" Margin="0,0,0,8" />
 
                     <ItemsControl ItemsSource="{Binding Games}" Focusable="False">
                         <ItemsControl.ItemTemplate>
@@ -209,7 +179,7 @@
             </ScrollViewer>
         </TabItem>
 
-        <!-- TVs and power -->
+        <!-- Devices -->
         <TabItem Header="{l:T TabTvs}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="4,0,12,0">
@@ -217,78 +187,7 @@
                     <TextBlock Text="{l:T PairingHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" Margin="0,0,0,8" />
                     <Button Content="{l:T AddDevice}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,12"
                             Command="{Binding AddDevice.ToggleCommand}" />
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,12"
-                            Visibility="{Binding AddDevice.IsOpen, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
-                        <StackPanel DataContext="{Binding AddDevice}">
-                            <TextBlock Text="{l:T AddHelp}" TextWrapping="Wrap" />
-
-                            <StackPanel Visibility="{Binding NeedsTools, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
-                                <TextBlock Text="{l:T AddNeedsTools}" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button Content="{l:T AddDownload}" Padding="12,4" Command="{Binding DownloadToolsCommand}" />
-                                    <Button Content="{l:T AddLicense}" Padding="12,4" Margin="8,0,0,0" Command="{Binding OpenLicenseCommand}" />
-                                </StackPanel>
-                            </StackPanel>
-
-                            <HeaderedContentControl Style="{StaticResource Step}" Tag="1" Header="{l:T AddHow1Title}">
-                                <TextBlock Text="{l:T AddHow1Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
-                            </HeaderedContentControl>
-                            <HeaderedContentControl Style="{StaticResource Step}" Tag="2" Header="{l:T AddHow2Title}">
-                                <TextBlock Text="{l:T AddHow2Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
-                            </HeaderedContentControl>
-                            <HeaderedContentControl Style="{StaticResource Step}" Tag="3" Header="{l:T AddHow3Title}">
-                                <TextBlock Text="{l:T AddHow3Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
-                            </HeaderedContentControl>
-                            <HeaderedContentControl Style="{StaticResource Step}" Tag="4" Header="{l:T AddHow4Title}">
-                                <StackPanel>
-                                    <TextBlock Text="{l:T AddHow4Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
-                                    <WrapPanel Margin="0,8,0,0">
-                                        <StackPanel Margin="0,0,16,0">
-                                            <TextBlock Text="{l:T AddAddress}" Margin="0,0,0,4" />
-                                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MaxLength="21" Padding="6,5" FontSize="16"
-                                                     Width="220" AutomationProperties.Name="{l:T AddAddress}" />
-                                        </StackPanel>
-                                        <StackPanel Margin="0,0,16,0">
-                                            <TextBlock Text="{l:T AddCode}" Margin="0,0,0,4" />
-                                            <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" MaxLength="6" Padding="6,5" FontSize="16"
-                                                     Width="180" AutomationProperties.Name="{l:T AddCode}" />
-                                        </StackPanel>
-                                        <Button Content="{l:T AddSearch}" Padding="12,4" VerticalAlignment="Bottom" Command="{Binding SearchCommand}" />
-                                    </WrapPanel>
-                                    <ListBox ItemsSource="{Binding Found}" SelectedItem="{Binding Selected}" DisplayMemberPath="Label"
-                                             Margin="0,8,0,0" MaxHeight="140" AutomationProperties.Name="{l:T AddFound}">
-                                        <ListBox.Style>
-                                            <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
-                                                <Style.Triggers>
-                                                    <Trigger Property="HasItems" Value="False">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </Trigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </ListBox.Style>
-                                    </ListBox>
-                                    <TextBlock Text="{l:T AddHow4Older}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
-                                </StackPanel>
-                            </HeaderedContentControl>
-                            <HeaderedContentControl Style="{StaticResource Step}" Tag="5" Header="{l:T AddHow5Title}">
-                                <StackPanel>
-                                    <TextBlock Text="{l:T AddHow5Text}" Style="{StaticResource Muted}" TextWrapping="Wrap" />
-                                    <Button Content="{l:T AddInstall}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
-                                            Margin="0,8,0,0" Command="{Binding InstallCommand}" />
-                                </StackPanel>
-                            </HeaderedContentControl>
-
-                            <StackPanel Visibility="{Binding NeedsApk, Converter={StaticResource BoolToVis}}" Margin="0,12,0,0">
-                                <TextBlock Text="{l:T AddResult_NoApkHint}" TextWrapping="Wrap" />
-                                <Button Content="{l:T AddChooseApk}" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"
-                                        Command="{Binding ChooseApkCommand}" />
-                            </StackPanel>
-                            <ProgressBar IsIndeterminate="True" Height="4" Margin="0,12,0,0"
-                                         Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                       AutomationProperties.LiveSetting="Polite" />
-                        </StackPanel>
-                    </Border>
+                    <l:AddDevicePanel />
                     <ItemsControl ItemsSource="{Binding Devices}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -353,23 +252,43 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="{Binding SizeMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{Binding SizeMessage}" Style="{StaticResource Message}" AutomationProperties.LiveSetting="Polite" />
                     <TextBlock Text="{l:T NoTv}" Style="{StaticResource Muted}"
                                Visibility="{Binding HasNoDevices, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
 
-                    <TextBlock Text="{l:T Power}" Style="{StaticResource PageTitle}" Margin="0,24,0,8" />
+        <!-- Settings -->
+        <TabItem Header="{l:T TabSettings}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="4,0,12,0">
+                    <TextBlock Text="{l:T Power}" Style="{StaticResource PageTitle}" Margin="0,0,0,8" />
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <CheckBox Content="{l:T StartWithWindows}" IsChecked="{Binding StartWithWindows}" FontWeight="SemiBold" />
                             <TextBlock Text="{l:T StartWithWindowsHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
                             <CheckBox Content="{l:T AllowTvSleep}" IsChecked="{Binding AllowTvSleep}" FontWeight="SemiBold" Margin="0,16,0,0" />
                             <TextBlock Text="{l:T AllowTvSleepHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
-                            <TextBlock Text="{Binding PowerMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding PowerMessage}" Style="{StaticResource Message}" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,12,0,0"
-                            Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{l:T PictureAndSound}" Style="{StaticResource PageTitle}" Margin="0,24,0,8" />
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                        <StackPanel>
+                            <CheckBox Content="{l:T ScreenTitle}" IsChecked="{Binding VirtualScreen}" FontWeight="SemiBold" />
+                            <TextBlock Text="{l:T ScreenHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <CheckBox Content="{l:T ScreenOnly}" IsChecked="{Binding TurnOffMonitor}" IsEnabled="{Binding VirtualScreen}"
+                                      Margin="0,12,0,0" />
+                            <TextBlock Text="{l:T ScreenOnlyHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <Button Content="{l:T ScreenApply}" Command="{Binding ApplyVirtualScreenCommand}" HorizontalAlignment="Left"
+                                    Padding="16,4" Margin="0,12,0,0" />
+                            <TextBlock Text="{Binding ScreenMessage}" Style="{StaticResource Message}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,8">
                         <StackPanel>
                             <TextBlock Text="{l:T AudioTitle}" FontWeight="SemiBold" />
                             <TextBlock Text="{l:T AudioHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
@@ -377,23 +296,44 @@
                                       HorizontalAlignment="Left" MinWidth="320" Margin="0,8,0,0" AutomationProperties.Name="{l:T AudioTitle}" />
                             <Button Content="{l:T AudioApply}" Command="{Binding ApplyAudioCommand}" HorizontalAlignment="Left"
                                     Padding="16,4" Margin="0,8,0,0" />
-                            <TextBlock Text="{Binding AudioMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            <CheckBox Content="{l:T ScreenTitle}" IsChecked="{Binding VirtualScreen}" FontWeight="SemiBold" Margin="0,16,0,0" />
-                            <TextBlock Text="{l:T ScreenHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
-                            <CheckBox Content="{l:T ScreenOnly}" IsChecked="{Binding TurnOffMonitor}" IsEnabled="{Binding VirtualScreen}"
-                                      Margin="0,12,0,0" />
-                            <TextBlock Text="{l:T ScreenOnlyHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
-                            <Button Content="{l:T ScreenApply}" Command="{Binding ApplyVirtualScreenCommand}" HorizontalAlignment="Left"
-                                    Padding="16,4" Margin="0,12,0,0" />
-                            <TextBlock Text="{Binding ScreenMessage}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding AudioMessage}" Style="{StaticResource Message}" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>
+                    </StackPanel>
 
-                    <TextBlock Text="{l:T Diagnostics}" Style="{StaticResource PageTitle}" Margin="0,24,0,0" />
-                    <TextBlock Text="{l:T DiagnosticsHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
-                    <Button Content="{l:T Export}" Command="{Binding ExportDiagnosticsCommand}"
-                            HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,0" />
-                    <TextBlock Text="{Binding LastExportMessage}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    <TextBlock Text="{l:T Language}" Style="{StaticResource PageTitle}" Margin="0,24,0,8" />
+                    <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" DisplayMemberPath="Label"
+                              HorizontalAlignment="Left" MinWidth="240" AutomationProperties.Name="{l:T Language}" />
+                    <TextBlock Text="{l:T LanguageHelp}" Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+
+                    <Expander Header="{l:T Advanced}" Margin="0,24,0,0" HorizontalAlignment="Stretch">
+                        <StackPanel Margin="4,8">
+                            <StackPanel Visibility="{Binding HasStreamingAdmin, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{l:T LinkSpeed}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding LinkSpeedText}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                                <ComboBox ItemsSource="{Binding LinkSpeeds}" SelectedItem="{Binding SelectedLinkSpeed}" DisplayMemberPath="Label"
+                                          IsEnabled="{Binding LinkSpeedSupported}" HorizontalAlignment="Left" MinWidth="320" Margin="0,8,0,0"
+                                          AutomationProperties.Name="{l:T LinkSpeed}" />
+                                <Button Content="{l:T ApplySpeed}" Command="{Binding ApplyLinkSpeedCommand}" IsEnabled="{Binding LinkSpeedSupported}"
+                                        HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,16" />
+                                <TextBlock TextWrapping="Wrap" Style="{StaticResource Muted}" Text="{l:T AdminHelp}" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="{l:T OpenAdmin}" Command="{Binding OpenStreamingAdminPageCommand}" Padding="16,4" Margin="0,0,8,8" />
+                                    <Button Content="{l:T ToggleLogin}" Command="{Binding ToggleLoginCommand}" Padding="16,4" Margin="0,0,8,8" />
+                                    <Button Content="{l:T CopyPassword}" Command="{Binding CopyPasswordCommand}" Padding="16,4" Margin="0,0,0,8" />
+                                </WrapPanel>
+                                <TextBox Text="{Binding LoginText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                         AutomationProperties.Name="{l:T StreamingSignIn}"
+                                         Visibility="{Binding LoginVisible, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding SetupMessage}" Style="{StaticResource Message}" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{l:T Diagnostics}" FontWeight="SemiBold" Margin="0,16,0,0" />
+                            <TextBlock Text="{l:T DiagnosticsHelp}" TextWrapping="Wrap" Style="{StaticResource Muted}" />
+                            <Button Content="{l:T Export}" Command="{Binding ExportDiagnosticsCommand}"
+                                    HorizontalAlignment="Left" Padding="16,4" Margin="0,8,0,0" />
+                            <TextBlock Text="{Binding LastExportMessage}" Style="{StaticResource Message}" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
         </TabItem>
@@ -405,10 +345,6 @@
                     <TextBlock Text="{l:T TabAbout}" Style="{StaticResource PageTitle}" Margin="0,0,0,8" />
                     <TextBlock Text="{Binding PcNameText}" />
                     <TextBlock Text="{Binding VersionText}" Margin="0,4,0,0" />
-                    <TextBlock Text="{l:T Language}" Margin="0,12,0,2" />
-                    <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" DisplayMemberPath="Label"
-                              HorizontalAlignment="Left" MinWidth="240" AutomationProperties.Name="{l:T Language}" />
-                    <TextBlock Text="{l:T LanguageHelp}" Margin="0,4,0,0" TextWrapping="Wrap" Style="{StaticResource Muted}" />
                     <TextBlock TextWrapping="Wrap" Margin="0,24,0,0" Text="{l:T GamepadCredit}" Style="{StaticResource Muted}" />
                 </StackPanel>
             </ScrollViewer>

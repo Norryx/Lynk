@@ -56,7 +56,7 @@ class StreamCoordinator(
         emit(LaunchUi.Starting(game.title))
 
         // Any other answer (an older PC, a short network failure) does not decide anything: the steps below report it.
-        val begun = api.beginStream(credential)
+        val begun = api.beginStream(credential, game.id)
         if (begun is ApiResult.Http && begun.code == STREAMING_ELSEWHERE) {
             return@flow emit(LaunchUi.Problem(game.title, LaunchProblem.StreamingElsewhere))
         }
@@ -122,7 +122,17 @@ class StreamCoordinator(
             val running = host.apps.firstOrNull { it.id == host.runningAppId }?.title
             return LaunchUi.Problem(game.title, LaunchProblem.OtherGameRunning, running)
         }
-        return LaunchUi.Streaming(game.title, StreamTarget(address, host.httpsPort, app, host.uuid, host.name, certificate))
+        return LaunchUi.Streaming(game.title, StreamTarget(address, host.httpsPort, app, host.uuid, host.name, certificate, game.desktop, game.isGame))
+    }
+
+    /**
+     * Ends the session on the streaming host without telling the user. Programs on the PC stay as they are, but the host
+     * would otherwise count the session as a running game and refuse to start another one.
+     */
+    suspend fun endSession(address: String) {
+        val certificate = certificates.load() ?: return
+        val result = engine.quit(address, certificate)
+        if (result != EngineQuitResult.Quit) log("Ending the session failed", mapOf("result" to result.toString()))
     }
 
     /** Closes the running game on the PC. Emits [QuitState.Quitting] first and [LaunchUi.Idle] when it is done. */

@@ -21,4 +21,7 @@ public sealed record AppSettings
 
     /// <summary>Whether a paired TV may put this PC to sleep. Off unless the user turns it on.</summary>
     public bool AllowTvSleep { get; init; }
+
+    /// <summary>Whether the user went through the setup guide; until then the window opens on it.</summary>
+    public bool SetupDone { get; init; }
 }

@@ -3,6 +3,8 @@ package com.lynk.tv.ui.library
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -14,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
@@ -21,6 +24,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +67,9 @@ import com.lynk.tv.ui.theme.LynkColors
 
 object LibraryTags {
     const val TilePrefix = "game_tile_"
+    const val RecentPrefix = "recent_tile_"
+    const val BigPicture = "quick_big_picture"
+    const val Desktop = "quick_desktop"
     const val Retry = "library_retry"
     const val Back = "library_back"
     const val CheckAgain = "library_check_again"
@@ -84,10 +91,10 @@ object LibraryTags {
 }
 
 @Composable
-private fun Page(title: String?, content: @Composable ColumnScope.() -> Unit) {
+private fun Page(title: String?, dense: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 27.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        Modifier.fillMaxSize().background(LynkColors.Background).padding(start = 48.dp, end = 48.dp, top = if (dense) 16.dp else 28.dp, bottom = if (dense) 16.dp else 27.dp),
+        verticalArrangement = Arrangement.spacedBy(if (dense) 12.dp else 20.dp),
     ) {
         if (title != null) Text(title, style = MaterialTheme.typography.displaySmall, color = LynkColors.TextPrimary)
         content()
@@ -116,13 +123,17 @@ fun LibraryScreen(
     RequestFocusWhenChanged(state, first)
 
     // The hero is the heading of a filled library; the other states need one.
-    val filled = state is LibraryUi.Loaded && state.games.isNotEmpty()
-    Page(if (filled) null else stringResource(R.string.library_title)) {
+    val (options, games) = remember(state) {
+        (state as? LibraryUi.Loaded)?.games.orEmpty().partition { !it.isGame }
+    }
+    val filled = games.isNotEmpty()
+    Page(if (filled) null else stringResource(R.string.library_title), dense = filled) {
         when (state) {
             LibraryUi.Loading -> Body(stringResource(R.string.library_loading))
 
             is LibraryUi.Loaded ->
-                if (state.games.isEmpty()) {
+                if (!filled) {
+                    QuickStart(options, onLaunch, down = first)
                     Text(stringResource(R.string.library_empty_title), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextPrimary)
                     Body(stringResource(R.string.library_empty_body), Modifier.width(900.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -130,7 +141,7 @@ fun LibraryScreen(
                         LynkButton(stringResource(R.string.back), onBack, Modifier.testTag(LibraryTags.Back))
                     }
                 } else {
-                    Shelf(state.games, first, onLaunch, artwork, pictureSetting, onOpenQuality, controllerOnly, onControllerOnly)
+                    Shelf(games, options, first, onLaunch, artwork, pictureSetting, onOpenQuality, controllerOnly, onControllerOnly)
                 }
 
             is LibraryUi.Problem -> {
@@ -153,10 +164,40 @@ fun LibraryScreen(
     }
 }
 
-/** The filled library: the chosen game large on top, every game in one row below. */
+/** Things to start that are not games: Steam's own screen and the PC's desktop. Nothing when the PC offers neither. */
+@Composable
+private fun QuickStart(options: List<GameDto>, onLaunch: (GameDto) -> Unit, first: FocusRequester = FocusRequester(), down: FocusRequester = FocusRequester.Default) {
+    if (options.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle(stringResource(R.string.library_quick_start))
+        options.forEachIndexed { index, option ->
+            LynkButton(
+                stringResource(if (option.desktop) R.string.library_desktop else R.string.library_big_picture), { onLaunch(option) },
+                Modifier.then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                    .focusProperties { this.down = down }
+                    .testTag(if (option.desktop) LibraryTags.Desktop else LibraryTags.BigPicture),
+                compact = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) =
+    Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextSecondary)
+
+/** Games started from Lynk, the last one first. The PC sends UTC times in one format, so their text sorts by time. */
+internal fun recentlyPlayed(games: List<GameDto>): List<GameDto> =
+    games.filter { it.lastPlayedAt != null }.sortedByDescending { it.lastPlayedAt }.take(10)
+
+/**
+ * The filled library. The quick start and the chosen game stay on top; below them the recently played games and all
+ * games scroll, because a TV is not high enough for both rows.
+ */
 @Composable
 private fun ColumnScope.Shelf(
     games: List<GameDto>,
+    options: List<GameDto>,
     first: FocusRequester,
     onLaunch: (GameDto) -> Unit,
     artwork: suspend (GameDto) -> ImageBitmap?,
@@ -165,46 +206,78 @@ private fun ColumnScope.Shelf(
     controllerOnly: Boolean,
     onControllerOnly: (Boolean) -> Unit,
 ) {
+    val recent = remember(games) { recentlyPlayed(games) }
     val shown = if (controllerOnly) games.filter { it.controllerSupport != null } else games
-    // The last tile that had focus. It stays in the hero while focus is up there.
-    var chosenId by remember { mutableStateOf(games.first().id) }
-    val chosen = shown.firstOrNull { it.id == chosenId } ?: shown.firstOrNull()
-    val chosenTile = remember { FocusRequester() }
+    // The section focus was in last, and the last tile focused in each. A game can be in both, so an id alone is not enough.
+    var inRecent by remember { mutableStateOf(recent.isNotEmpty()) }
+    var recentId by remember { mutableStateOf(recent.firstOrNull()?.id) }
+    var gameId by remember { mutableStateOf(games.first().id) }
+    val recentGame = recent.firstOrNull { it.id == recentId } ?: recent.firstOrNull()
+    val game = shown.firstOrNull { it.id == gameId } ?: shown.firstOrNull()
+    // It stays in the hero while focus is up there.
+    val chosen = if (inRecent) recentGame else game
+
+    val option = remember { FocusRequester() }
+    val hero = remember { FocusRequester() }
+    val recentTile = remember { FocusRequester() }
     val filter = remember { FocusRequester() }
-    val play = remember { FocusRequester() }
+    val gameTile = remember { FocusRequester() }
+    val aboveHero = if (options.isEmpty()) FocusRequester.Default else option
+    val belowHero = if (recent.isEmpty()) filter else recentTile
+
+    val sections = rememberScrollState()
     val row = rememberLazyListState()
     // The chosen tile has to be on screen, or "down" would have nowhere to go.
-    LaunchedEffect(controllerOnly) { row.scrollToItem(shown.indexOfFirst { it.id == chosen?.id }.coerceAtLeast(0)) }
+    LaunchedEffect(controllerOnly) { row.scrollToItem(shown.indexOfFirst { it.id == game?.id }.coerceAtLeast(0)) }
+    // Shows the whole section with its title, not only the focused tile.
+    LaunchedEffect(inRecent, sections.maxValue) { sections.animateScrollTo(if (inRecent) 0 else sections.maxValue) }
     val picture by produceState<ImageBitmap?>(null, chosen?.id, chosen?.artworkUrl) {
         value = null
         value = chosen?.let { artwork(it) }
     }
 
+    QuickStart(options, onLaunch, option, hero)
+
     if (chosen == null) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+        Column(Modifier.height(HeroHeight), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
             Text(stringResource(R.string.library_no_controller_games), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextPrimary)
-            LynkButton(stringResource(R.string.library_show_all), { onControllerOnly(false) }, Modifier.focusRequester(first).testTag(LibraryTags.ShowAll))
-        }
-    } else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                chosen.title, fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(LibraryTags.HeroTitle),
+            LynkButton(
+                stringResource(R.string.library_show_all),
+                {
+                    // This button disappears with the filter; focus must not disappear with it.
+                    filter.requestFocus()
+                    onControllerOnly(false)
+                },
+                Modifier.focusRequester(hero).focusProperties { up = aboveHero; down = belowHero }.testTag(LibraryTags.ShowAll),
             )
-            statusText(chosen)?.let { Text(it, fontSize = 18.sp, color = LynkColors.StatusProgress, modifier = Modifier.testTag(LibraryTags.HeroStatus)) }
-            chosen.controllerSupport?.let {
-                Text(
-                    stringResource(if (it == "full") R.string.library_controller_full else R.string.library_controller_partial),
-                    fontSize = 16.sp, color = LynkColors.TextSecondary, modifier = Modifier.testTag(LibraryTags.HeroController),
-                )
+        }
+    } else Row(Modifier.height(HeroHeight).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                chosen.title, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, color = LynkColors.TextPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(LibraryTags.HeroTitle),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                statusText(chosen)?.let {
+                    Text(it, fontSize = 16.sp, maxLines = 1, color = LynkColors.StatusProgress, modifier = Modifier.testTag(LibraryTags.HeroStatus))
+                }
+                chosen.controllerSupport?.let {
+                    Text(
+                        stringResource(if (it == "full") R.string.library_controller_full else R.string.library_controller_partial),
+                        fontSize = 16.sp, maxLines = 1, color = LynkColors.TextSecondary, modifier = Modifier.testTag(LibraryTags.HeroController),
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 LynkButton(
                     stringResource(R.string.library_play), { onLaunch(chosen) },
-                    Modifier.focusRequester(play).focusProperties { down = filter }.testTag(LibraryTags.Play),
+                    Modifier.focusRequester(hero).focusProperties { up = aboveHero; down = belowHero }.testTag(LibraryTags.Play),
                 )
                 if (pictureSetting.isNotEmpty()) {
-                    LynkButton(pictureSetting, onOpenQuality, Modifier.focusProperties { down = filter }.testTag(LibraryTags.Picture), compact = true)
+                    LynkButton(
+                        pictureSetting, onOpenQuality,
+                        Modifier.focusProperties { up = aboveHero; down = belowHero }.testTag(LibraryTags.Picture), compact = true,
+                    )
                 }
             }
         }
@@ -212,44 +285,85 @@ private fun ColumnScope.Shelf(
         picture?.let {
             Image(
                 it, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 320.dp, height = 150.dp).clip(RoundedCornerShape(16.dp)).testTag(LibraryTags.HeroArtwork),
+                modifier = Modifier.size(width = 288.dp, height = 135.dp).clip(RoundedCornerShape(16.dp)).testTag(LibraryTags.HeroArtwork),
             )
         }
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.library_count, shown.size), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = LynkColors.TextSecondary)
-        LynkButton(
-            stringResource(R.string.library_controller_only), { onControllerOnly(!controllerOnly) },
-            Modifier.focusRequester(filter)
-                .focusProperties {
-                    if (chosen != null) {
-                        up = play
-                        down = chosenTile
+    BoxWithConstraints(Modifier.weight(1f)) {
+        val viewport = maxHeight
+        Column(Modifier.verticalScroll(sections), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (recent.isNotEmpty()) {
+                SectionTitle(stringResource(R.string.library_recent))
+                TileRow {
+                    itemsIndexed(recent, key = { _, it -> it.id }) { index, it ->
+                        GameTile(
+                            it, { onLaunch(it) }, artwork,
+                            Modifier.onFocusChanged { focus ->
+                                if (focus.isFocused) {
+                                    recentId = it.id
+                                    inRecent = true
+                                }
+                            }
+                                .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                                .focusProperties { up = hero; down = filter }
+                                .then(if (it.id == recentGame?.id) Modifier.focusRequester(recentTile) else Modifier),
+                            LibraryTags.RecentPrefix,
+                        )
                     }
                 }
-                .testTag(LibraryTags.Filter),
-            compact = true, selected = controllerOnly,
-        )
-    }
-    LazyRow(
-        Modifier.fillMaxWidth(),
-        state = row,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        // Room for the scaled focus border, which is otherwise clipped.
-        contentPadding = PaddingValues(8.dp),
-    ) {
-        itemsIndexed(shown, key = { _, game -> game.id }) { index, game ->
-            GameTile(
-                game, { onLaunch(game) }, artwork,
-                Modifier.onFocusChanged { if (it.isFocused) chosenId = game.id }
-                    .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
-                    .focusProperties { up = filter }
-                    .then(if (game.id == chosen?.id) Modifier.focusRequester(chosenTile) else Modifier),
-            )
+            }
+
+            // As high as the view, so that scrolling here leaves no cut-off rest of the row above.
+            Column(Modifier.heightIn(min = viewport), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle(stringResource(R.string.library_count, shown.size))
+                    LynkButton(
+                        stringResource(R.string.library_controller_only), { onControllerOnly(!controllerOnly) },
+                        Modifier.focusRequester(filter)
+                            .onFocusChanged { if (it.isFocused) inRecent = false }
+                            .focusProperties {
+                                // With nothing left to show, the way out is the button in the hero.
+                                up = if (recent.isEmpty() || game == null) hero else recentTile
+                                if (game != null) down = gameTile
+                            }
+                            .testTag(LibraryTags.Filter),
+                        compact = true, selected = controllerOnly,
+                    )
+                }
+                TileRow(row) {
+                    itemsIndexed(shown, key = { _, it -> it.id }) { index, it ->
+                        GameTile(
+                            it, { onLaunch(it) }, artwork,
+                            Modifier.onFocusChanged { focus ->
+                                if (focus.isFocused) {
+                                    gameId = it.id
+                                    inRecent = false
+                                }
+                            }
+                                .then(if (index == 0 && recent.isEmpty()) Modifier.focusRequester(first) else Modifier)
+                                .focusProperties { up = filter }
+                                .then(if (it.id == game?.id) Modifier.focusRequester(gameTile) else Modifier),
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+/** Fixed, so the rows below do not jump when the chosen game has more or less to say. */
+private val HeroHeight = 140.dp
+
+@Composable
+private fun TileRow(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) = LazyRow(
+    Modifier.fillMaxWidth(),
+    state = state,
+    horizontalArrangement = Arrangement.spacedBy(20.dp),
+    // Room for the scaled focus border, which is otherwise clipped.
+    contentPadding = PaddingValues(8.dp),
+    content = content,
+)
 
 /** What the user should know before starting the game, or null. */
 @Composable
@@ -263,12 +377,12 @@ private fun statusText(game: GameDto): String? = when {
 }
 
 @Composable
-private fun GameTile(game: GameDto, onClick: () -> Unit, artwork: suspend (GameDto) -> ImageBitmap?, modifier: Modifier = Modifier) {
+private fun GameTile(game: GameDto, onClick: () -> Unit, artwork: suspend (GameDto) -> ImageBitmap?, modifier: Modifier = Modifier, tag: String = LibraryTags.TilePrefix) {
     val picture by produceState<ImageBitmap?>(null, game.id, game.artworkUrl) { value = artwork(game) }
     val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
-        modifier = modifier.size(width = 176.dp, height = 132.dp).testTag(LibraryTags.TilePrefix + game.id),
+        modifier = modifier.size(width = 176.dp, height = 132.dp).testTag(tag + game.id),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = LynkColors.Card,

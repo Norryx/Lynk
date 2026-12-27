@@ -14,6 +14,7 @@ public sealed record DeviceItem(string Id, string Name, string PairedAt, string 
 {
     public string SizeOffer => Wants is { } size ? Texts.Get("SizeOffer", size.Width, size.Height) : "";
     public bool HasSizeOffer => Wants is not null;
+    public string FillTitle => Texts.Get("Setup3Fill", Name);
 }
 /// <summary>A sound device choice; a null device means Windows decides.</summary>
 public sealed record AudioOption(AudioDevice? Device, string Label);
@@ -65,7 +66,8 @@ public sealed record MainViewModelServices(
     Func<Task<IReadOnlyList<AudioDevice>>>? ListAudioDevices = null,
     Func<AudioDevice?, Task<string>>? ApplyAudioOutput = null,
     Func<string, ScreenSize?>? MissingScreenSize = null,
-    Func<ScreenSize, Task<string>>? AllowScreenSize = null);
+    Func<ScreenSize, Task<string>>? AllowScreenSize = null,
+    Func<Task>? FinishSetup = null);
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -81,6 +83,8 @@ public sealed partial class MainViewModel : ObservableObject
         ConnectionDetails = connectionDetails;
         Languages = [new("", Texts.Get("LanguageSystem")), new("cs", "Čeština"), new("en", "English")];
         _selectedLanguage = Languages.FirstOrDefault(l => l.Tag == settings.Language) ?? Languages[0];
+        _setupDone = settings.SetupDone;
+        _selectedPage = _setupDone ? OverviewPage : SetupPageIndex;
         Apply(HostStatusSnapshot.Initial);
         RefreshPending();
         RefreshDevices();
@@ -119,7 +123,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     private readonly Dictionary<string, ImageSource> _pictures = [];
 
-    /// <summary>The page shown; 0 is the overview.</summary>
+    // The order of the pages in the window.
+    public const int SetupPageIndex = 0;
+    public const int OverviewPage = 1;
+    public const int DevicesPage = 3;
+
     [ObservableProperty] private int _selectedPage;
     [ObservableProperty] private string _statusHeadline = "";
     [ObservableProperty] private string _statusLevel = "Warning";
@@ -175,6 +183,8 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<PendingItem> Pending { get; } = [];
     public ObservableCollection<DeviceItem> Devices { get; } = [];
     public ObservableCollection<CheckItem> Checks { get; } = [];
+    /// <summary>Only the checks that need the user; the full list is in the details.</summary>
+    public ObservableCollection<CheckItem> OpenChecks { get; } = [];
     public ObservableCollection<GameItem> Games { get; } = [];
 
     [ObservableProperty] private string _statusText = "";
@@ -256,8 +266,11 @@ public sealed partial class MainViewModel : ObservableObject
         SetupMessage = message;
     }
 
+    private HostStatusSnapshot _snapshot = HostStatusSnapshot.Initial;
+
     public void Apply(HostStatusSnapshot snapshot)
     {
+        _snapshot = snapshot;
         StatusText = Describe(snapshot.State);
         StatusDetail = snapshot.State switch
         {
@@ -281,6 +294,13 @@ public sealed partial class MainViewModel : ObservableObject
             HostState.Error => "Problem",
             _ => "Warning",
         };
+        // Answering the network is not enough: without streaming no game can be played.
+        if (snapshot.State == HostState.Ready && _evaluated && !HasStreamingAdmin)
+        {
+            StatusHeadline = Texts.Get("HeroNeedsSetup");
+            StatusDetail = StreamingText;
+            StatusLevel = "Warning";
+        }
     }
 
     public static string Describe(HostState state) => state switch
@@ -307,6 +327,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void RefreshDevices()
     {
+        var before = Devices.Count;
         Devices.Clear();
         foreach (var d in _s.Devices.List().OrderBy(d => d.PairedAt))
         {
@@ -315,6 +336,9 @@ public sealed partial class MainViewModel : ObservableObject
                 Texts.Get("DeviceType_" + d.Type), _s.MissingScreenSize?.Invoke(d.Id)));
         }
         HasNoDevices = Devices.Count == 0;
+        // The new device is here, so the instructions for adding it are done.
+        if (Devices.Count > before && AddDevice is { IsOpen: true, IsBusy: false }) AddDevice.IsOpen = false;
+        RefreshSetup();
         _ = RefreshDeviceDetailsAsync();
     }
 
@@ -326,6 +350,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_s.AllowScreenSize is null || item.Wants is not { } size) return;
         SizeMessage = Texts.Get("Working");
+        await RefreshStreamingAsync();
+        if (!HasStreamingAdmin)
+        {
+            // Without streaming the step cannot succeed, so do not ask for it: lead to what is missing.
+            SizeMessage = "";
+            SetupMessage = Texts.Get("SizeNeedsSetup");
+            OpenSetup();
+            return;
+        }
         var message = await _s.AllowScreenSize(size);
         RefreshDevices();
         await RefreshVirtualDisplayAsync();
@@ -358,7 +391,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnSelectedPageChanged(int value)
     {
-        if (value == 2) RefreshDevices();
+        if (value == DevicesPage) RefreshDevices();
+        if (value == SetupPageIndex && _setupDone) CurrentStep = NeededStep;
     }
 
     public ObservableCollection<AudioOption> AudioOptions { get; } = [];
@@ -406,6 +440,8 @@ public sealed partial class MainViewModel : ObservableObject
             await RefreshVirtualDisplayAsync();
             await RefreshAudioAsync();
         }
+        await PlaceSetupAsync();
+        Apply(_snapshot);
     }
 
     [RelayCommand]
@@ -434,12 +470,21 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var g in _s.Games.Games)
         {
             Games.Add(new GameItem(g.Id, g.Title,
-                g.Kind == GameKind.Executable ? Texts.Get("Program") : Texts.Get("Link"),
+                KindName(g),
                 _s.Games.IsLaunchable(g) ? g.Target : Texts.Get("FileNotFound", g.Target),
                 OriginName(g.Source), g.Hidden, UpdateText(_s.Games.UpdateOf(g.Id))) { Picture = PictureOf(g) });
         }
-        HasNoGames = Games.Count == 0;
+        // The desktop is always offered, so it does not count as a game that was found.
+        HasNoGames = _s.Games.Games.All(g => g.Source == GameEntry.BuiltInSource);
     }
+
+    private static string KindName(GameEntry game) => game switch
+    {
+        { Kind: GameKind.Desktop } => Texts.Get("DesktopKind"),
+        { Source: GameEntry.BuiltInSource } => Texts.Get("BigPictureKind"),
+        { Kind: GameKind.Executable } => Texts.Get("Program"),
+        _ => Texts.Get("Link"),
+    };
 
     // The list is rebuilt on every update step; only pictures that were found are kept, others may appear later.
     private ImageSource? PictureOf(GameEntry game)
@@ -462,6 +507,7 @@ public sealed partial class MainViewModel : ObservableObject
         "epic" => "Epic Games",
         "gog" => "GOG",
         "rockstar" => "Rockstar Games",
+        GameEntry.BuiltInSource => "Lynk",
         var other => other,
     };
 
@@ -619,7 +665,13 @@ public sealed partial class MainViewModel : ObservableObject
         SetupMessage = Texts.Get("CheckingPc");
         var checks = await _s.RunChecks();
         Checks.Clear();
-        foreach (var c in checks) Checks.Add(new CheckItem(c.Title, Texts.Get("Status" + c.Status), c.Detail, c.Status.ToString()));
+        OpenChecks.Clear();
+        foreach (var c in checks)
+        {
+            var item = new CheckItem(c.Title, Texts.Get("Status" + c.Status), c.Detail, c.Status.ToString());
+            Checks.Add(item);
+            if (c.Status != CheckStatus.Ok) OpenChecks.Add(item);
+        }
         var open = checks.Count(c => c.Status != CheckStatus.Ok);
         ChecksSummary = open == 0 ? Texts.Get("AllOk") : Texts.Get("NeedsAttention", open);
         ChecksLevel = checks.Any(c => c.Status == CheckStatus.Problem) ? "Problem" : open > 0 ? "Warning" : "Ok";
@@ -635,6 +687,7 @@ public sealed partial class MainViewModel : ObservableObject
         var message = await _s.RunStreamingAction(_streamingStatus);
         await RunChecksAsync();
         SetupMessage = message; // keep the result visible after the checks refresh
+        if (HasStreamingAdmin && CurrentStep == SetupStep.Streaming) CurrentStep = NeededStep;
     }
 
     [RelayCommand]

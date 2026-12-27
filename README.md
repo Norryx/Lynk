@@ -38,13 +38,13 @@ From the [latest release](https://github.com/Norryx/Lynk/releases/latest):
 
 1. Run the `.msi`. It is not code-signed yet, so Windows may warn you: choose **More info**, then **Run anyway**.
 2. Open **Lynk** from the Start menu.
-3. On **Overview** choose **Install and set up**. Lynk downloads the streaming component and a controller driver, and Windows asks for administrator approval twice.
+3. Lynk opens on **Setup**. Follow its three steps: turn on streaming, connect a device and pick your options. Windows asks for administrator approval twice.
 
 With the `.zip`, allow Lynk on **private networks** if Windows Firewall asks.
 
 ### 2. On the TV, phone or tablet
 
-**From the PC (easiest):** in Lynk open **Devices and power**, choose **Add device** and follow the steps shown there. You turn on wireless debugging on the device, type in its address and code, and Lynk installs the right app. Turn debugging off again afterwards.
+**From the PC (easiest):** in Lynk open **Devices**, choose **Add device** and follow the steps shown there. You turn on wireless debugging on the device, type in its address and code, and Lynk installs the right app. Turn debugging off again afterwards.
 
 **By hand:** download the APK for your device, open it there and allow installing from that source.
 
@@ -52,14 +52,14 @@ With the `.zip`, allow Lynk on **private networks** if Windows Firewall asks.
 
 1. Open Lynk on the device and choose your PC.
 2. Compare the code on both screens and approve it on the PC only if it is the same.
-3. Pick a game. If one is missing, add it on the PC under **Game library**.
+3. Pick a game. If one is missing, add it on the PC under **Game library**. You can also start **Steam Big Picture** and the **Windows desktop**, where a gamepad controls the mouse with its left stick or touchpad.
 
 One device can stream at a time.
 
 ## Tips
 
 - **Uneven picture:** start with 1080p, 60 FPS and 20 Mbps in **Picture quality**, then raise one thing at a time.
-- **Phone with black bars:** on the PC open **Devices and power** and choose **Allow this size** next to the phone, then select the phone's own size in **Picture quality**.
+- **Phone with black bars:** on the PC open **Devices** and choose **Allow this size** next to the phone, then select the phone's own size in **Picture quality**.
 - **PC not found:** check that both are on the same network, that Windows treats it as **private**, and that no VPN blocks local devices. You can also type the PC's address.
 - **Waking the PC:** turn on **Start Lynk when Windows starts**, and Wake-on-LAN in the BIOS if needed.
 - **Updating:** install the new `.msi` over the old one, then update the devices with **Add device**.

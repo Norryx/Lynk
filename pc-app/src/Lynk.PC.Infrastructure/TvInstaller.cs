@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 
 namespace Lynk.PC.Infrastructure;
 
@@ -17,6 +18,7 @@ public enum TvInstallResult
     PairingPortNeeded,
     PairingFailed,
     CannotConnect,
+    ConnectPortNeeded,
     NotApproved,
     NotSupported,
     NoTvApp,
@@ -36,7 +38,7 @@ public sealed record TvInstallOutcome(TvInstallResult Result, string Detail = ""
 /// Installs the Lynk app that belongs on a TV, a phone or a tablet over Android's network debugging, which the
 /// owner of the device has to switch on and approve there. Nothing is ever uninstalled from it.
 /// </summary>
-public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, CancellationToken, Task>? delay = null)
+public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, CancellationToken, Task>? delay = null, ILogger? logger = null)
 {
     public const int LegacyPort = 5555;
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(15);
@@ -44,6 +46,9 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
 
     /// <summary>How long the user has to accept the question on the TV.</summary>
     public int ApprovalAttempts { get; init; } = 30;
+
+    /// <summary>How many seconds a device that was just paired has to say where it can be reached.</summary>
+    public int AnnounceAttempts { get; init; } = 10;
 
     public async Task<IReadOnlyList<TvCandidate>> FindAsync(
         Func<CancellationToken, Task<IReadOnlyList<string>>>? scan = null, CancellationToken ct = default)
@@ -58,6 +63,14 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
 
     public async Task<TvInstallOutcome> InstallAsync(string address, string? code, AndroidApps apps,
         IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        var outcome = await RunAsync(address, code, apps, progress, ct).ConfigureAwait(false);
+        logger?.LogInformation("Adding a device: {Result} {Detail}", outcome.Result, outcome.Detail);
+        return outcome;
+    }
+
+    private async Task<TvInstallOutcome> RunAsync(string address, string? code, AndroidApps apps,
+        IProgress<string>? progress, CancellationToken ct)
     {
         if (!TryParseAddress(address, out var ip, out var port)) return new(TvInstallResult.InvalidAddress);
         code = code?.Trim() ?? "";
@@ -75,15 +88,72 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
             if (!paired.Output.Contains("Successfully paired", StringComparison.OrdinalIgnoreCase))
                 return new(TvInstallResult.PairingFailed, paired.Output.Trim());
             // The connect port is a different one and is announced only after pairing on some TVs.
-            port = null;
-            services = ParseServices((await adb.RunAsync(["mdns", "services"], Short, ct).ConfigureAwait(false)).Output);
-            known = services.FirstOrDefault(c => c.Address == ip);
+            progress?.Report("connecting");
+            var reached = await WaitForPairedAsync(ip, GuidPattern().Match(paired.Output).Groups["guid"].Value, ct).ConfigureAwait(false);
+            if (reached is null) return new(TvInstallResult.ConnectPortNeeded);
+            return await InstallOnAsync(reached, apps, progress, ct).ConfigureAwait(false);
         }
 
-        var serial = $"{ip}:{port ?? known?.ConnectPort ?? LegacyPort}";
         progress?.Report("connecting");
-        var connected = await ConnectAsync(serial, progress, ct).ConfigureAwait(false);
-        if (connected is not null) return connected;
+        // A device paired earlier may be connected already, under a name instead of an address.
+        if (port is null && known?.ConnectPort is null && await ConnectedNameAsync(ip, ct).ConfigureAwait(false) is { } name)
+        {
+            logger?.LogInformation("Adding a device: using the connection adb already has");
+            return await InstallOnAsync(name, apps, progress, ct, disconnect: false).ConfigureAwait(false);
+        }
+        return await InstallOnAsync($"{ip}:{port ?? known?.ConnectPort ?? LegacyPort}", apps, progress, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// After pairing the device is reached on another port, which it announces a moment later, or adb connects to
+    /// it by itself and lists it under the name from the pairing. Null when neither happens.
+    /// </summary>
+    private async Task<string?> WaitForPairedAsync(string ip, string guid, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < AnnounceAttempts; attempt++)
+        {
+            if (attempt > 0) await _delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+            if (guid.Length > 0 && (await ConnectedNamesAsync(ct).ConfigureAwait(false))
+                .FirstOrDefault(n => n.StartsWith(guid, StringComparison.Ordinal)) is { } name)
+            {
+                logger?.LogInformation("Adding a device: adb connected by itself after pairing");
+                return name;
+            }
+            var services = ParseServices((await adb.RunAsync(["mdns", "services"], Short, ct).ConfigureAwait(false)).Output);
+            if (services.FirstOrDefault(c => c.Address == ip)?.ConnectPort is { } port)
+            {
+                logger?.LogInformation("Adding a device: the device announced its port after pairing");
+                return $"{ip}:{port}";
+            }
+        }
+        logger?.LogWarning("Adding a device: paired, but the device did not say where it can be reached");
+        return null;
+    }
+
+    /// <summary>Devices adb found and connected on its own; their serial is a service name, not an address.</summary>
+    private async Task<List<string>> ConnectedNamesAsync(CancellationToken ct) =>
+        [.. (await adb.RunAsync(["devices"], Short, ct).ConfigureAwait(false)).Output.Split('\n')
+            .Select(line => line.Trim().Split('\t'))
+            .Where(parts => parts.Length == 2 && parts[1] == "device" && parts[0].Contains("._adb-tls-connect._tcp", StringComparison.Ordinal))
+            .Select(parts => parts[0])];
+
+    private async Task<string?> ConnectedNameAsync(string ip, CancellationToken ct)
+    {
+        foreach (var name in await ConnectedNamesAsync(ct).ConfigureAwait(false))
+        {
+            // The name does not say the address, so the device is asked: installing on another one would be worse than failing.
+            var own = await adb.RunAsync(["-s", name, "shell", "ip", "-4", "addr"], Short, ct).ConfigureAwait(false);
+            if (own.Output.Contains($"inet {ip}/", StringComparison.Ordinal)) return name;
+        }
+        return null;
+    }
+
+    private async Task<TvInstallOutcome> InstallOnAsync(string serial, AndroidApps apps, IProgress<string>? progress,
+        CancellationToken ct, bool disconnect = true)
+    {
+        // A serial that is a name is connected already and cannot be passed to "connect".
+        if (TryParseAddress(serial, out _, out _)
+            && await ConnectAsync(serial, progress, ct).ConfigureAwait(false) is { } problem) return problem;
 
         try
         {
@@ -112,7 +182,7 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
         }
         finally
         {
-            await adb.RunAsync(["disconnect", serial], Short, CancellationToken.None).ConfigureAwait(false);
+            if (disconnect) await adb.RunAsync(["disconnect", serial], Short, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -225,6 +295,9 @@ public sealed partial class TvInstaller(IAdbRunner adb, Func<TimeSpan, Cancellat
 
     [GeneratedRegex(@"_adb(?<kind>-tls-connect|-tls-pairing)?\._tcp\S*\s+(?<address>\d+\.\d+\.\d+\.\d+:\d+)")]
     private static partial Regex ServicePattern();
+
+    [GeneratedRegex(@"\[guid=(?<guid>[^\]\s]+)\]")]
+    private static partial Regex GuidPattern();
 
     [GeneratedRegex(@"^\d{6}$")]
     private static partial Regex CodePattern();

@@ -3,9 +3,13 @@ package com.lynk.tv.stream
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.lynk.core.R
+import com.lynk.tv.ui.connectedGamepad
+import com.lynk.tv.ui.gamepadIsPlayStation
 import com.lynk.tv.AppLanguage
 import android.preference.PreferenceManager
 import com.limelight.Game
+import com.limelight.LynkDesktopLegend
 import com.limelight.binding.PlatformBinding
 import com.limelight.computers.IdentityManager
 import com.limelight.nvstream.http.ComputerDetails
@@ -112,10 +116,13 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
             .putString("list_fps", video.fps.value.toString())
             // A trial of "balanced" did not help and may still be stored; go back to the default.
             .remove("frame_pacing")
-            // Otherwise holding Start turns the gamepad into a mouse, and games use Start.
-            .putBoolean("checkbox_mouse_emulation", false)
+            // On the desktop the gamepad is a mouse from the start, with its touchpad if it has one; holding Start switches
+            // between mouse and gamepad. Games use Start and the touchpad themselves.
+            .putBoolean("checkbox_mouse_emulation", target.desktop)
+            .putBoolean("lynk_mouse_from_start", target.desktop)
+            .putBoolean("checkbox_gamepad_touchpad_as_mouse", target.desktop)
             .putBoolean("checkbox_enable_perf_overlay", statsOverlay)
-            .putBoolean("checkbox_show_onscreen_controls", touchControls)
+            .putBoolean("checkbox_show_onscreen_controls", touchControls && !target.desktop)
             // The phone itself never vibrates for the game, it only costs battery. A gamepad still rumbles with its own motors.
             .putBoolean("checkbox_vibrate_osc", false)
             .putBoolean("checkbox_vibrate_fallback", false)
@@ -132,6 +139,12 @@ class MoonlightEngine(private val context: Context, private val recorder: Stream
             putExtra(Game.EXTRA_PC_UUID, target.pcUuid)
             putExtra(Game.EXTRA_PC_NAME, target.pcName)
             putExtra(Game.EXTRA_SERVER_CERT, target.certificate)
+            if (target.desktop && connectedGamepad() != null) {
+                val texts = AppLanguage.wrap(context)
+                val playStation = gamepadIsPlayStation()
+                putExtra(LynkDesktopLegend.EXTRA_MOUSE, texts.getString(if (playStation) R.string.legend_playstation else R.string.legend_other))
+                putExtra(LynkDesktopLegend.EXTRA_GAMEPAD, texts.getString(if (playStation) R.string.legend_gamepad_playstation else R.string.legend_gamepad_other))
+            }
         }
     }
 

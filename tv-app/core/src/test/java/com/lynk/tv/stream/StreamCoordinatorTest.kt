@@ -42,7 +42,42 @@ class StreamCoordinatorTest {
         assertEquals(7, streaming.target.app.id)
         assertEquals("192.168.1.5", streaming.target.address)
         assertEquals(47984, streaming.target.httpsPort)
+        assertEquals("game=g1", pc.sessionQuery) // so that the PC knows what was played
         assertTrue(pc.requests.none { it.contains("/launch") }) // would start the game a second time
+    }
+
+    @Test
+    fun the_stream_knows_whether_it_shows_the_desktop() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        engine.hostResults = mutableListOf(EngineHostResult.Ok(desktopAndDoom))
+        assertTrue((launch(GameDto("d", "Desktop", desktop = true)).last() as LaunchUi.Streaming).target.desktop)
+
+        engine.hostResults = mutableListOf(EngineHostResult.Ok(desktopAndDoom))
+        assertEquals(false, (launch().last() as LaunchUi.Streaming).target.desktop)
+    }
+
+    @Test
+    fun the_desktop_and_big_picture_are_not_games_to_close() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        suspend fun isGame(game: GameDto): Boolean {
+            engine.hostResults = mutableListOf(EngineHostResult.Ok(desktopAndDoom))
+            return (launch(game).last() as LaunchUi.Streaming).target.isGame
+        }
+
+        assertEquals(false, isGame(GameDto("d", "Desktop", desktop = true)))
+        assertEquals(false, isGame(GameDto("d", "Desktop", bigPicture = true)))
+        assertEquals(true, isGame(doom))
+    }
+
+    @Test
+    fun leaving_them_ends_only_the_session_and_a_failure_is_not_shown() = runBlocking {
+        certs.stored = byteArrayOf(5)
+        engine.quitResult = EngineQuitResult.Unreachable
+
+        coordinator.endSession("192.168.1.5")
+
+        assertEquals(listOf("quit"), engine.calls)
+        assertTrue(pc.requests.none { it.contains("/stop") })
     }
 
     @Test

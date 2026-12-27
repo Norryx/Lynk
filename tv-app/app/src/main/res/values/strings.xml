@@ -199,4 +199,8 @@
     <string name="sleep_failed">The PC could not be put to sleep. Try again, or keep it on.</string>
     <string name="sleep_busy">The PC is busy: a game is starting or a TV is streaming.</string>
     <string name="notice_sleeping">The PC is going to sleep.</string>
+    <string name="library_quick_start">Quick start</string>
+    <string name="library_big_picture" translatable="false">Steam Big Picture</string>
+    <string name="library_desktop">Windows desktop</string>
+    <string name="library_recent">Recently played</string>
 </resources>

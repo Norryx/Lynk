@@ -58,6 +58,10 @@ class StreamTarget(
     val pcUuid: String,
     val pcName: String,
     val certificate: ByteArray,
+    /** The PC's desktop: a mouse is needed, so the gamepad acts as one. */
+    val desktop: Boolean = false,
+    /** False for the desktop and Big Picture: leaving them asks nothing and closes nothing on the PC. */
+    val isGame: Boolean = true,
 )
 
 /** Where the host certificate learned while pairing is kept between runs. */

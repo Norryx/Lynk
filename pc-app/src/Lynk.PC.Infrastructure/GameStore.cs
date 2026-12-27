@@ -81,6 +81,7 @@ public sealed class ShellGameLauncher : IGameLauncher
 
     public async Task<LaunchOutcome> LaunchAsync(GameEntry game, CancellationToken cancellationToken)
     {
+        if (game.Kind == GameKind.Desktop) return new LaunchOutcome.Started(); // it is always there
         try
         {
             var info = game.Kind == GameKind.Executable

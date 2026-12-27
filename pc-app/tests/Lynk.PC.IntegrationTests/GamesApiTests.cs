@@ -336,6 +336,51 @@ public class GamesApiTests
         Assert.Equal("partial", (await Listed()).GetProperty("controllerSupport").GetString());
         var one = await Json(await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}", token)));
         Assert.Equal("partial", one.GetProperty("controllerSupport").GetString());
+        Assert.False(one.GetProperty("desktop").GetBoolean());
+        Assert.False(one.GetProperty("bigPicture").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Asking_for_the_stream_notes_the_game_as_played()
+    {
+        var (f, token, game) = await ReadyAsync();
+        await using var _ = f;
+        async Task Begin(string query) => Assert.Equal(HttpStatusCode.OK,
+            (await f.Http.SendAsync(f.Authed("/api/v1/streaming/session" + query, token, HttpMethod.Post))).StatusCode);
+        async Task<JsonElement> Played() => (await Json(await f.Http.SendAsync(f.Authed($"/api/v1/games/{game.Id}", token)))).GetProperty("lastPlayedAt");
+
+        await Begin("");
+        await Begin("?game=unknown");
+        Assert.Equal(JsonValueKind.Null, (await Played()).ValueKind);
+
+        await Begin($"?game={game.Id}");
+        Assert.InRange((await Played()).GetDateTimeOffset(), DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task Big_picture_and_the_desktop_are_marked_so_a_device_can_keep_them_apart_from_the_games()
+    {
+        var (f, token, _) = await ReadyAsync();
+        await using var _ = f;
+        await f.Games.ImportAsync([new GameScanResult(GameEntry.BuiltInSource, true,
+        [
+            new(GameEntry.BuiltInSource, GameEntry.BigPictureId, "Steam Big Picture", GameKind.Uri, "steam://open/bigpicture"),
+            new(GameEntry.BuiltInSource, GameEntry.DesktopId, "Windows desktop", GameKind.Desktop, ""),
+        ])]);
+
+        var items = (await Json(await f.Http.SendAsync(f.Authed("/api/v1/games", token)))).GetProperty("items").EnumerateArray().ToList();
+
+        string[] Marked(string flag) => items.Where(i => i.GetProperty(flag).GetBoolean()).Select(i => i.GetProperty("title").GetString()!).ToArray();
+        Assert.Equal(3, items.Count);
+        Assert.Equal(["Steam Big Picture"], Marked("bigPicture"));
+        Assert.Equal(["Windows desktop"], Marked("desktop"));
+
+        async Task Begin(string flag) => await f.Http.SendAsync(f.Authed("/api/v1/streaming/session?game="
+            + items.First(i => i.GetProperty(flag).GetBoolean()).GetProperty("id").GetString(), token, HttpMethod.Post));
+        await Begin("bigPicture");
+        Assert.Equal(0, f.DesktopCleared);
+        await Begin("desktop");
+        Assert.Equal(1, f.DesktopCleared);
     }
 
     [Fact]

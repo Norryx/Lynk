@@ -182,6 +182,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private var lastLaunched: GameDto? = null
     private var launchJob: Job? = null
     private var libraryJob: Job? = null
+    private var sessionEnd: Job? = null
     private var discoveryJob: Job? = null
     private var pairingJob: Job? = null
     private var cachedApi: Pair<PairedHost, HostApi>? = null
@@ -470,6 +471,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val (host, credential) = container.pairedHost.load() ?: return@launch onUnpaired()
             val api = apiFor(host)
 
+            // Leaving the desktop or Big Picture ends its session in the background; a start must not overtake that.
+            sessionEnd?.takeIf { it.isActive }?.let {
+                _launch.value = LaunchUi.Starting(game.title)
+                withTimeoutOrNull(SESSION_END_WAIT_MS) { it.join() }
+            }
+
             // Files that are not up to date are allowed to start: the update runs first, with live progress, then the stream.
             var proceed = true
             var sawUpdate = false
@@ -506,7 +513,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     /** The stream screen closed (Back, the TV switched off, a failure). Ask what happens to the game. */
     fun onStreamReturned() {
         val current = _launch.value as? LaunchUi.Streaming ?: return
-        _launch.value = LaunchUi.Ended(current.title, QuitState.Asking)
+        if (current.target.isGame) {
+            _launch.value = LaunchUi.Ended(current.title, QuitState.Asking)
+            return
+        }
+        // The desktop and Big Picture are simply left: straight back to the games, with nothing to ask or to wait for.
+        sessionEnd = viewModelScope.launch { container.streams.endSession(current.target.address) }
+        backToLibrary()
     }
 
     private fun gameByTitle(title: String): GameDto? =
@@ -861,6 +874,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         const val DISCOVERY_WINDOW_MS = 8_000L
         const val POLL_MS = 5_000L
         const val RELOCATE_MS = 3_000L
+        const val SESSION_END_WAIT_MS = 5_000L
         const val ARTWORK_WIDTH_PX = 480
 
         /** Accepts `host`, `host:port`, IPv4 or a name. Returns null for anything else. */

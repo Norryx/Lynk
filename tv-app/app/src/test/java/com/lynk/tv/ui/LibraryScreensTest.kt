@@ -2,6 +2,7 @@ package com.lynk.tv.ui
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isFocused
@@ -349,6 +350,108 @@ class LibraryScreensTest {
         press(Key.DirectionCenter)
         rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertExists()
         rule.onNode(isFocused()).assertExists()
+    }
+
+    private val bigPicture = GameDto("s", "Steam Big Picture", bigPicture = true, lastPlayedAt = "2026-12-27T09:00:00+00:00")
+    private val desktop = GameDto("w", "Plocha Windows", desktop = true, lastPlayedAt = "2026-12-27T10:00:00+00:00")
+    private val played = listOf(
+        GameDto("a", "Doom Eternal"),
+        GameDto("b", "Hades", lastPlayedAt = "2026-12-20T10:00:00.5+00:00"),
+        GameDto("c", "Celeste", lastPlayedAt = "2026-12-26T10:00:00+00:00"),
+    )
+
+    @Test
+    fun big_picture_and_the_desktop_are_buttons_and_not_games() {
+        val launched = mutableListOf<GameDto>()
+        rule.setContent { LynkTheme { LibraryScreen(LibraryUi.Loaded(listOf(bigPicture, desktop) + games), { launched += it }, {}, {}) } }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Game library (3)").assertExists()
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "s").assertDoesNotExist()
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "w").assertDoesNotExist()
+        rule.onNodeWithText("Recently played").assertDoesNotExist() // started, but not games
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertIsFocused()
+
+        repeat(3) { press(Key.DirectionUp) }
+        rule.onNodeWithTag(LibraryTags.BigPicture).assertIsFocused().assertIsDisplayed()
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight)
+        rule.onNodeWithTag(LibraryTags.Desktop).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(listOf(bigPicture, desktop), launched)
+
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(LibraryTags.Play).assertIsFocused()
+    }
+
+    @Test
+    fun without_games_the_quick_start_still_works() {
+        var launched: GameDto? = null
+        rule.setContent { LynkTheme { LibraryScreen(LibraryUi.Loaded(listOf(desktop)), { launched = it }, {}, {}) } }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("No games yet").assertExists()
+        rule.onNodeWithTag(LibraryTags.BigPicture).assertDoesNotExist()
+        rule.onNodeWithTag(LibraryTags.CheckAgain).assertIsFocused()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(LibraryTags.Desktop).assertIsFocused()
+        press(Key.DirectionCenter)
+        assertEquals(desktop, launched)
+    }
+
+    @Test
+    fun recently_played_games_have_their_own_row_with_the_last_one_first() {
+        assertEquals(listOf("c", "b"), com.lynk.tv.ui.library.recentlyPlayed(played).map { it.id })
+        rule.setContent { LynkTheme { LibraryScreen(LibraryUi.Loaded(played + desktop), {}, {}, {}) } }
+        rule.waitForIdle()
+
+        rule.onNodeWithTag(LibraryTags.RecentPrefix + "c").assertIsFocused().assertIsDisplayed()
+        rule.onNodeWithText("Recently played").assertIsDisplayed()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertIsDisplayed().assertTextEquals("Celeste")
+        rule.onNodeWithTag(LibraryTags.Play).assertIsDisplayed()
+        press(Key.DirectionRight)
+        rule.onNodeWithTag(LibraryTags.RecentPrefix + "b").assertIsFocused()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Hades")
+        rule.onNodeWithText("Game library (3)").assertExists()
+    }
+
+    @Test
+    fun the_remote_walks_through_every_section_and_back_to_the_same_tiles() {
+        rule.setContent { LynkTheme { LibraryScreen(LibraryUi.Loaded(played + desktop), {}, {}, {}) } }
+        rule.waitForIdle()
+        press(Key.DirectionRight)
+
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(LibraryTags.Filter).assertIsFocused()
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertIsFocused().assertIsDisplayed()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Doom Eternal")
+
+        press(Key.DirectionUp)
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(LibraryTags.RecentPrefix + "b").assertIsFocused().assertIsDisplayed()
+        rule.onNodeWithText("Recently played").assertIsDisplayed()
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(LibraryTags.Play).assertIsFocused()
+        rule.onNodeWithTag(LibraryTags.HeroTitle).assertTextEquals("Hades")
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(LibraryTags.Desktop).assertIsFocused()
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        rule.onNodeWithTag(LibraryTags.RecentPrefix + "b").assertIsFocused()
+    }
+
+    @Test
+    fun an_empty_filter_can_be_left_even_with_recent_games() {
+        showFiltered(played)
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+
+        press(Key.DirectionUp)
+        rule.onNodeWithTag(LibraryTags.ShowAll).assertIsFocused()
+        press(Key.DirectionCenter)
+        rule.onNodeWithTag(LibraryTags.Filter).assertIsFocused()
+        rule.onNodeWithTag(LibraryTags.TilePrefix + "a").assertExists()
     }
 
     @Test

@@ -60,6 +60,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private static final int MAXIMUM_BUMPER_UP_DELAY_MS = 100;
 
     private static final int START_DOWN_TIME_MOUSE_MODE_MS = 750;
+    private static final double LYNK_STICK_SPEED = 0.5;
 
     private static final int MINIMUM_BUTTON_DOWN_TIME_MS = 25;
 
@@ -486,6 +487,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private void assignControllerNumberIfNeeded(GenericControllerContext context) {
         if (context.assignedControllerNumber) {
             return;
+        }
+
+        // Lynk change (2026-12-27): see PreferenceConfiguration.lynkMouseFromStart. Holding Start still switches back.
+        if (prefConfig.lynkMouseFromStart) {
+            context.startMouseEmulation();
         }
 
         if (context instanceof InputDeviceContext) {
@@ -1312,6 +1318,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
                 }
             }
+            // Lynk change (2026-12-27): Y has no use as a mouse, so it hides or shows the legend.
+            if ((changedMask & ControllerPacket.Y_FLAG) != 0 && (inputMap & ControllerPacket.Y_FLAG) != 0) {
+                gestures.toggleLynkLegend();
+            }
             if ((changedMask & ControllerPacket.UP_FLAG) != 0) {
                 if ((inputMap & ControllerPacket.UP_FLAG) != 0) {
                     conn.sendMouseScroll((byte) 1);
@@ -1890,6 +1900,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     private void sendEmulatedMouseMove(short x, short y) {
         Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
+        // Lynk change (2026-12-27): at full speed small things on the desktop were hard to hit.
+        if (prefConfig.lynkMouseFromStart) {
+            vector.scalarMultiply(LYNK_STICK_SPEED);
+        }
         if (vector.getMagnitude() >= 1) {
             conn.sendMouseMove((short)vector.getX(), (short)-vector.getY());
         }
@@ -2947,10 +2961,21 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         };
 
+        // Lynk change (2026-12-27): the same as toggling it on, without the message.
+        public void startMouseEmulation() {
+            mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
+            mouseEmulationActive = true;
+            mainThreadHandler.postDelayed(mouseEmulationRunnable, mouseEmulationReportPeriod);
+        }
+
         public void toggleMouseEmulation() {
             mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
             mouseEmulationActive = !mouseEmulationActive;
-            Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+            // Lynk change (2026-12-27): the legend says it, in the user's language.
+            if (prefConfig.lynkMouseFromStart) {
+                gestures.onLynkMouseMode(mouseEmulationActive);
+            }
+            else Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
 
             if (mouseEmulationActive) {
                 mainThreadHandler.postDelayed(mouseEmulationRunnable, mouseEmulationReportPeriod);
